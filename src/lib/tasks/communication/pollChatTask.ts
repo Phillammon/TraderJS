@@ -32,6 +32,27 @@ export const PollChatTask: Task = {
         });
         continue;
       }
+      const trimmedMessage = message.msg.trim();
+      if (
+        message.who.id === config.OPERATOR_ID &&
+        /^forcewithdraw(?:\s|$)/i.test(trimmedMessage)
+      ) {
+        const match = /^forcewithdraw\s+(\d+)$/i.exec(trimmedMessage);
+        const playerId = match ? Number(match[1]) : Number.NaN;
+        if (!Number.isSafeInteger(playerId) || playerId <= 0) {
+          await client.chat.send(
+            message.who.id,
+            "Usage: forcewithdraw <positive player ID>.",
+          );
+          continue;
+        }
+        state.enqueueChatRequest("forcewithdraw", playerId);
+        await client.chat.send(
+          message.who.id,
+          `Queued force withdrawal for player ${playerId}.`,
+        );
+        continue;
+      }
       const cancelMatch = /^cancel\s+(.+)$/i.exec(message.msg.trim());
       if (cancelMatch) {
         state.enqueueCancelRequest(

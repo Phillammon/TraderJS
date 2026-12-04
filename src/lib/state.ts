@@ -143,10 +143,15 @@ type StoredState = {
   pendingKmailReplies?: Record<string, PendingKmailReply>;
   pendingOperatorNotifications?: Record<string, string>;
   cancelQueue?: { playerId: number; playerName?: string; item: string }[];
-  chatQueues?: Record<ChatCommand, number[]>;
+  chatQueues?: Partial<Record<ChatCommand, number[]>>;
 };
 
-export type ChatCommand = "help" | "orders" | "withdraw" | "balance";
+export type ChatCommand =
+  | "help"
+  | "orders"
+  | "withdraw"
+  | "balance"
+  | "forcewithdraw";
 export type CancelRequest = {
   playerId: number;
   playerName?: string;
@@ -171,6 +176,7 @@ export class TraderState {
   public readonly ordersQueue: number[] = [];
   public readonly withdrawQueue: number[] = [];
   public readonly balanceQueue: number[] = [];
+  public readonly forceWithdrawQueue: number[] = [];
   private readonly stateFile: string;
 
   constructor(stateFile: string) {
@@ -377,6 +383,7 @@ export class TraderState {
     this.ordersQueue.length = 0;
     this.withdrawQueue.length = 0;
     this.balanceQueue.length = 0;
+    this.forceWithdrawQueue.length = 0;
     this.lastBeacon = this.currentBeacon();
     this.lastChatPoll = 0;
     this.lastWithdrawalInterval = -1;
@@ -633,6 +640,7 @@ export class TraderState {
         "orders",
         "withdraw",
         "balance",
+        "forcewithdraw",
       ] as const) {
         const queue = stored.chatQueues[command];
         if (queue === undefined) {
@@ -788,6 +796,7 @@ export class TraderState {
             orders: this.ordersQueue,
             withdraw: this.withdrawQueue,
             balance: this.balanceQueue,
+            forcewithdraw: this.forceWithdrawQueue,
           },
         } satisfies StoredState,
         null,
@@ -1486,6 +1495,8 @@ export class TraderState {
         return this.withdrawQueue;
       case "balance":
         return this.balanceQueue;
+      case "forcewithdraw":
+        return this.forceWithdrawQueue;
     }
   }
 }

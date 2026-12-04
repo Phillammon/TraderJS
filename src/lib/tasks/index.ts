@@ -1,4 +1,5 @@
 import { BalanceTask } from "./account/balanceTask.js";
+import { ForceWithdrawTask } from "./account/forceWithdrawTask.js";
 import { RegularWithdrawalTask } from "./account/regularWithdrawalTask.js";
 import { WithdrawTask } from "./account/withdrawTask.js";
 import { ChatBeaconTask } from "./communication/chatBeaconTask.js";
@@ -26,6 +27,7 @@ import type { Task } from "../types.js";
 export {
   BalanceTask,
   ChatBeaconTask,
+  ForceWithdrawTask,
   HelpTask,
   LedgerLogTask,
   OpenGiftPackagesTask,
@@ -43,6 +45,7 @@ export const TraderTasks: Task[] = [
   DeclineTradesTask,
   BalanceTask,
   WithdrawTask,
+  ForceWithdrawTask,
   RegularWithdrawalTask,
   KmailRepliesTask,
   CancelOrderTask,
