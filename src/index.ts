@@ -21,7 +21,6 @@ let shutdownRequested = false;
 log.info("Starting TraderJS", {
   stateDatabaseFile: config.STATE_DB_FILE,
   loopDelaySeconds: config.LOOP_DELAY,
-  chatPollDelaySeconds: config.CHAT_POLL_DELAY,
   debug: config.DEBUG,
 });
 
@@ -175,14 +174,11 @@ const runTrader = async (): Promise<void> => {
 
     if (!attemptedTask || taskFailed) {
       log.debug(
-        `No task attempted or a task failed; waiting ${Math.min(config.LOOP_DELAY, config.CHAT_POLL_DELAY)} seconds`,
+        `No task attempted or a task failed; waiting ${config.LOOP_DELAY} seconds`,
         { loopIteration, attemptedTask, taskFailed },
       );
       await new Promise((resolve) => {
-        setTimeout(
-          resolve,
-          1000 * Math.min(config.LOOP_DELAY, config.CHAT_POLL_DELAY),
-        );
+        setTimeout(resolve, 1000 * config.LOOP_DELAY);
       });
     }
   }

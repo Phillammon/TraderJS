@@ -46,11 +46,6 @@ export const schema = {
     default: 10800,
   },
 
-  CHAT_POLL_DELAY: {
-    type: Number,
-    default: 3,
-  },
-
   LOOP_DELAY: {
     type: Number,
     default: 60,

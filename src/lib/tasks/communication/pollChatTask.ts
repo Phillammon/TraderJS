@@ -9,7 +9,7 @@ import type { Task } from "../../types.js";
 export const PollChatTask: Task = {
   name: "Poll Chat",
   done: async (_client, state) =>
-    Date.now() - state.lastChatPoll < config.CHAT_POLL_DELAY * 1000,
+    Date.now() - state.lastChatPoll < config.LOOP_DELAY * 1000,
   execute: async (client, state) => {
     const messages = await client.chat.fetch();
     let privateMessageCount = 0;
