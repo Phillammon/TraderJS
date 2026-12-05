@@ -41,14 +41,26 @@ between database providers, use the JSON export/import commands instead.
 
 ## Let's Encrypt HTTP-01 challenges
 
-The webserver serves files from `.well-known/acme-challenge/` in its working
-directory at `/.well-known/acme-challenge/<token>`. For example, run Certbot's
-webroot authenticator with the TraderJS working directory as the webroot:
+Set `DOMAIN` in `.env` to the hostname covered by the certificate. TraderJS
+serves the main site on HTTP port 80 and, once the certificate exists, HTTPS
+port 443. The HTTP-01 challenge files are served from
+`.well-known/acme-challenge/` in the working directory. Start TraderJS from
+the repository directory and ensure the process can bind privileged ports.
+It must also be able to read
+`/etc/letsencrypt/live/$DOMAIN/privkey.pem` to enable HTTPS.
+
+Issue the initial certificate with Certbot's webroot authenticator:
 
 ```sh
-sudo certbot certonly --webroot -w /path/to/TraderJS -d example.com
+DOMAIN=$(sed -n 's/^DOMAIN=//p' .env)
+: "${DOMAIN:?Set DOMAIN in .env first}"
+sudo certbot certonly --webroot -w "$PWD" -d "$DOMAIN" \
+  --deploy-hook "$PWD/scripts/certbot-deploy-hook.sh"
 ```
 
-Ensure requests for the domain on HTTP port 80 reach TraderJS (directly or
-through a reverse proxy), and keep the challenge files available while
-Certbot validates them.
+The deploy hook makes an HTTP request to TraderJS on loopback; the app only
+accepts this certificate-reload request from localhost. It loads a new
+certificate or updates the running HTTPS server without restarting, so it
+works when TraderJS is run with `nohup`. Certbot also saves the hook for future
+renewals. Ensure the domain points to this host and inbound HTTP port 80 and
+HTTPS port 443 are reachable.

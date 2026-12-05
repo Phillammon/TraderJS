@@ -17,9 +17,9 @@ export const schema = {
     default: "trader_state.json",
   },
 
-  WEB_PORT: {
-    type: Number,
-    default: 3000,
+  DOMAIN: {
+    type: String,
+    default: "",
   },
 
   KOL_USER: String,
