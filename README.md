@@ -38,3 +38,17 @@ Imports replace the active database state. Exported JSON is validated using
 the same checks as startup state before it is stored. To move a live SQLite
 database directly, stop TraderJS first and copy the database file; when moving
 between database providers, use the JSON export/import commands instead.
+
+## Let's Encrypt HTTP-01 challenges
+
+The webserver serves files from `.well-known/acme-challenge/` in its working
+directory at `/.well-known/acme-challenge/<token>`. For example, run Certbot's
+webroot authenticator with the TraderJS working directory as the webroot:
+
+```sh
+sudo certbot certonly --webroot -w /path/to/TraderJS -d example.com
+```
+
+Ensure requests for the domain on HTTP port 80 reach TraderJS (directly or
+through a reverse proxy), and keep the challenge files available while
+Certbot validates them.

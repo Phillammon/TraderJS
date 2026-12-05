@@ -1,7 +1,10 @@
 import { createServer } from "node:http";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { ItemUse, type Item } from "data-of-loathing";
 import { gameData } from "kol.js";
 import { config } from "./config.js";
+import { log } from "./logger.js";
 import { formatItemName } from "./tasks/shared/itemUtils.js";
 import type { TraderState } from "./state.js";
 
@@ -551,9 +554,50 @@ export async function startOrderWebServer(state: TraderState): Promise<{
   };
 
   await refresh();
-  const server = createServer((request, response) => {
+  const server = createServer(async (request, response) => {
     if (request.method !== "GET") {
       response.writeHead(405, { Allow: "GET" }).end("Method not allowed");
+      return;
+    }
+    const challengePath = request.url?.split("?", 1)[0];
+    const challengeMatch = challengePath?.match(
+      /^\/\.well-known\/acme-challenge\/([A-Za-z0-9_-]+)$/,
+    );
+    if (challengeMatch) {
+      try {
+        const challenge = await readFile(
+          join(
+            process.cwd(),
+            ".well-known",
+            "acme-challenge",
+            challengeMatch[1]!,
+          ),
+        );
+        response.writeHead(200, {
+          "Content-Type": "text/plain; charset=utf-8",
+          "Cache-Control": "no-store",
+        });
+        response.end(challenge);
+      } catch (error) {
+        if (
+          error instanceof Error &&
+          "code" in error &&
+          (error.code === "ENOENT" ||
+            error.code === "ENOTDIR" ||
+            error.code === "EISDIR")
+        ) {
+          response.writeHead(404, {
+            "Content-Type": "text/plain; charset=utf-8",
+          });
+          response.end("Not found");
+          return;
+        }
+        log.error("Failed to read ACME challenge file", error);
+        response.writeHead(500, {
+          "Content-Type": "text/plain; charset=utf-8",
+        });
+        response.end("Internal server error");
+      }
       return;
     }
     if (request.url === "/" || request.url === "/index.html") {
