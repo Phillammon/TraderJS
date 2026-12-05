@@ -60,6 +60,8 @@ export const BalanceTask: Task = {
         "",
         withdrawal.message,
       ].join("\n"),
+      undefined,
+      state.getPlayer(playerId).name,
     );
     state.completeChatRequest("balance", playerId);
     return true;

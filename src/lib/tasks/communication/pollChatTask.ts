@@ -53,6 +53,10 @@ export const PollChatTask: Task = {
         const match = /^forcewithdraw\s+(\d+)$/i.exec(trimmedMessage);
         const playerId = match ? Number(match[1]) : Number.NaN;
         if (!Number.isSafeInteger(playerId) || playerId <= 0) {
+          log.info("Sending private chat response", {
+            recipientId: message.who.id,
+            recipientName: message.who.name,
+          });
           await client.chat.send(
             message.who.id,
             "Usage: forcewithdraw <positive player ID>.",
@@ -64,6 +68,10 @@ export const PollChatTask: Task = {
         log.debug("Queued force-withdraw chat command", {
           playerId: message.who.id,
           targetPlayerId: playerId,
+        });
+        log.info("Sending private chat response", {
+          recipientId: message.who.id,
+          recipientName: message.who.name,
         });
         await client.chat.send(
           message.who.id,
@@ -98,6 +106,8 @@ export const PollChatTask: Task = {
           client,
           message.who.id,
           'Please include an item name or ID, for example: "cancel seal-clubbing club".',
+          undefined,
+          message.who.name,
         );
         continue;
       }
@@ -115,6 +125,10 @@ export const PollChatTask: Task = {
           playerId: message.who.id,
         });
         queueUnrecognizedChatMessage(state, message);
+        log.info("Sending private chat response", {
+          recipientId: message.who.id,
+          recipientName: message.who.name,
+        });
         await client.chat.send(
           message.who.id,
           'I don\'t recognize that command. Message ne "help" to see what I can do.',

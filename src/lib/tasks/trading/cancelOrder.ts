@@ -65,7 +65,13 @@ export const CancelOrderTask: Task = {
     }
     const accountId = getCommandAccountId(request.playerId);
     const result = await cancelOrderForPlayer(state, accountId, request.item);
-    await sendKmailMessage(client, request.playerId, result.message);
+    await sendKmailMessage(
+      client,
+      request.playerId,
+      result.message,
+      undefined,
+      request.playerName,
+    );
     if (result.rejectionReason) {
       state.queueOperatorNotification(
         `chat-cancel:${request.playerId}:${Date.now()}`,

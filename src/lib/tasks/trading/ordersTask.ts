@@ -64,6 +64,8 @@ export const OrdersTask: Task = {
         "Other buy orders:",
         marketLines.length ? marketLines.join("\n") : "- None",
       ].join("\n"),
+      undefined,
+      state.getPlayer(playerId).name,
     );
     state.completeChatRequest("orders", playerId);
     return true;

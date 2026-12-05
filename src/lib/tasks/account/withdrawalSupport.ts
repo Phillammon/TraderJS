@@ -58,10 +58,16 @@ export async function sendWithdrawal(
         ? `Part ${index + 1} of ${itemBatches.length}\n\n${report.message}`
         : report.message;
 
-    await sendKmailMessage(client, playerId, message, {
-      items,
-      ...(batchMeat > 0 ? { meat: batchMeat } : {}),
-    });
+    await sendKmailMessage(
+      client,
+      playerId,
+      message,
+      {
+        items,
+        ...(batchMeat > 0 ? { meat: batchMeat } : {}),
+      },
+      state.getPlayer(playerId).name,
+    );
     state.recordSent(playerId, batchMeat, batchItems, {
       meat: report.surplusMeat,
       items: report.surplusItems,

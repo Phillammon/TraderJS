@@ -27,6 +27,7 @@ export const KmailRepliesTask: Task = {
         reply.playerId,
         reply.message,
         items.size > 0 ? { items } : undefined,
+        state.getPlayer(reply.playerId).name,
       );
       if (itemQuantities.size > 0) {
         state.recordSent(reply.playerId, 0, itemQuantities, {

@@ -34,6 +34,8 @@ export const HelpTask: Task = {
         "",
         "To fulfil a buy order, send me the items you want to sell.",
       ].join("\n"),
+      undefined,
+      state.getPlayer(playerId).name,
     );
     state.completeChatRequest("help", playerId);
     return true;

@@ -44,6 +44,7 @@ export const RegularWithdrawalTask: Task = {
           `Could not verify player ${playerId} for regular withdrawal`,
         );
       }
+      state.setPlayerName(playerId, recipient.name);
       if (recipient.inHardcore || recipient.inRonin) {
         continue;
       }

@@ -46,7 +46,7 @@ async function getIncomingTrades(
 export const DeclineTradesTask: Task = {
   name: "Decline Incoming Trades",
   done: async (client) => (await getIncomingTrades(client)).length === 0,
-  execute: async (client) => {
+  execute: async (client, state) => {
     const html = await client.fetchText("makeoffer.php", { method: "GET" });
     const offers = getIncomingTradeOffers(html);
     if (offers.length === 0) {
@@ -61,7 +61,13 @@ export const DeclineTradesTask: Task = {
           whichoffer: offer.offerId,
         },
       });
-      await sendKmailMessage(client, offer.senderId, TRADE_DECLINE_MESSAGE);
+      await sendKmailMessage(
+        client,
+        offer.senderId,
+        TRADE_DECLINE_MESSAGE,
+        undefined,
+        state.getPlayer(offer.senderId).name,
+      );
     }
 
     return true;

@@ -22,6 +22,8 @@ export const ForceWithdrawTask: Task = {
         client,
         config.OPERATOR_ID,
         `Force withdrawal for player ${playerId} skipped: no withdrawable assets are available.`,
+        undefined,
+        state.getPlayer(config.OPERATOR_ID).name,
       );
       return true;
     }
@@ -34,6 +36,8 @@ export const ForceWithdrawTask: Task = {
       client,
       config.OPERATOR_ID,
       `Force withdrawal completed for player ${playerId}: ${available.meat.toLocaleString()} meat and ${itemTypeCount} item type(s) sent.`,
+      undefined,
+      state.getPlayer(config.OPERATOR_ID).name,
     );
     return true;
   },

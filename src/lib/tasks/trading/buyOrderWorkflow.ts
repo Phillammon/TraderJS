@@ -524,6 +524,9 @@ export async function processIncomingKmail(
       : undefined;
   const canSendMeat = !!seller && !seller.inHardcore && !seller.inRonin;
   const canSendItems = canSendMeat && seller?.path !== "Legacy of Loathing";
+  if (seller) {
+    state.setPlayerName(senderId, seller.name);
+  }
   if (canSendMeat && saleProceeds > 0) {
     await sendWithdrawal(
       client,

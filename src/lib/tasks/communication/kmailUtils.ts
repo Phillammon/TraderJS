@@ -1,4 +1,5 @@
 import type { Client } from "kol.js";
+import { log } from "../../logger.js";
 
 const MAX_KMAIL_MESSAGE_LENGTH = 2000;
 
@@ -16,7 +17,12 @@ export async function sendKmailMessage(
   recipientId: number,
   message: string,
   options?: KmailOptions,
+  recipientName?: string,
 ): Promise<void> {
+  log.info("Sending kmail", {
+    recipientId,
+    recipientName: recipientName ?? `Player ${recipientId}`,
+  });
   const chunks = splitKmailMessage(message);
   for (const [index, chunk] of chunks.entries()) {
     const result = await client.kmail.send(

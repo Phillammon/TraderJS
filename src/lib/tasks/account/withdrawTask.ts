@@ -35,6 +35,8 @@ export const WithdrawTask: Task = {
           `Items unallocated: ${items.length > 0 ? items.join(", ") : "none"}.`,
           `Bot-funded orders still active: ${stored.orders.size}.`,
         ].join("\n"),
+        undefined,
+        state.getPlayer(playerId).name,
       );
       state.completeChatRequest("withdraw", playerId);
       state.save();
@@ -46,18 +48,23 @@ export const WithdrawTask: Task = {
         client,
         playerId,
         "I couldn't verify your account right now, so I haven't sent your stored assets. Please try again later.",
+        undefined,
+        state.getPlayer(playerId).name,
       );
       state.completeChatRequest("withdraw", playerId);
       state.save();
       return true;
     }
 
+    state.setPlayerName(playerId, recipient.name);
     const usesGiftPackages = recipient.inHardcore || recipient.inRonin;
     if (usesGiftPackages) {
       await sendKmailMessage(
         client,
         playerId,
         "I can't send your stored assets while your account is in Hardcore or Ronin. Please message me `withdraw` again when you are no longer in that state.",
+        undefined,
+        recipient.name,
       );
       state.completeChatRequest("withdraw", playerId);
       state.save();
@@ -75,6 +82,8 @@ export const WithdrawTask: Task = {
         recipient.path === "Legacy of Loathing" && stored.items.size > 0
           ? "I can't send you items while you are in Legacy of Loathing, and you have no withdrawable meat right now."
           : "I can't currently send you anything. Your stored items and meat are either empty or reserved for active buy orders.",
+        undefined,
+        recipient.name,
       );
       state.completeChatRequest("withdraw", playerId);
       state.save();
@@ -90,6 +99,8 @@ export const WithdrawTask: Task = {
         client,
         playerId,
         "I'll send your available meat now. Your stored items will remain in your balance until your account can receive items.",
+        undefined,
+        recipient.name,
       );
     }
     await sendWithdrawal(client, playerId, available, stored, state);

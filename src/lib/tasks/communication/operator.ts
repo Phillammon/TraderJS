@@ -40,7 +40,13 @@ export const OperatorNotificationsTask: Task = {
       notificationId,
       message,
     ] of state.pendingOperatorNotifications) {
-      await sendKmailMessage(client, config.OPERATOR_ID, message);
+      await sendKmailMessage(
+        client,
+        config.OPERATOR_ID,
+        message,
+        undefined,
+        state.getPlayer(config.OPERATOR_ID).name,
+      );
       state.completeOperatorNotification(notificationId);
       state.save();
     }
