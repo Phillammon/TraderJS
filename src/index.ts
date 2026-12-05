@@ -2,6 +2,7 @@ import { Client } from "kol.js";
 
 import { config } from "./lib/config.js";
 import { loadRelevantItemsAndEffects } from "./lib/gameconstants.js";
+import { log } from "./lib/logger.js";
 import { PollChatTask, TraderTasks } from "./lib/tasks/index.js";
 import { TraderState } from "./lib/state.js";
 
@@ -9,10 +10,17 @@ const kolClient = new Client(config.KOL_USER, config.KOL_PASS);
 const state = new TraderState(config.STATE_FILE);
 let shutdownRequested = false;
 
+log.info("Starting TraderJS", {
+  stateFile: config.STATE_FILE,
+  loopDelaySeconds: config.LOOP_DELAY,
+  chatPollDelaySeconds: config.CHAT_POLL_DELAY,
+  debug: config.DEBUG,
+});
+
 const requestShutdown = (signal: NodeJS.Signals) => {
   if (!shutdownRequested) {
     shutdownRequested = true;
-    console.log(`Received ${signal}; finishing current work before shutdown.`);
+    log.info(`Received ${signal}; finishing current work before shutdown.`);
   }
 };
 
@@ -23,26 +31,50 @@ process.on("SIGINT", handleInterrupt);
 process.on("SIGTERM", handleTermination);
 
 const runTrader = async (): Promise<void> => {
+  let loopIteration = 0;
   while (!shutdownRequested) {
+    loopIteration++;
+    log.debug("Trader loop iteration started", {
+      loopIteration,
+      players: state.players.size,
+      processedKmails: state.processedKmailIds.size,
+      pendingKmailActions: state.pendingKmailActions.size,
+      pendingChatBuyOrders: state.pendingChatBuyOrders.size,
+      pendingKmailReplies: state.pendingKmailReplies.size,
+      pendingOperatorNotifications: state.pendingOperatorNotifications.size,
+    });
     if (kolClient.isRollover()) {
-      console.log("It's rollover! Waiting for ending");
+      log.info("Rollover detected; waiting for it to end", { loopIteration });
       await kolClient.waitForRolloverEnd();
       if (shutdownRequested) {
         break;
       }
       await kolClient.login();
+      log.info("Logged in again after rollover", { loopIteration });
     }
     try {
-      if (config.DEBUG) {
-        console.log("Refreshing data.");
-      }
+      log.debug("Refreshing session and inventory data", { loopIteration });
       await kolClient.checkLoggedIn();
       await kolClient.inventory.get.refresh();
+      log.debug("Data refresh succeeded", {
+        loopIteration,
+        hp: kolClient.hp,
+        adventures: kolClient.adventures,
+        fullness: kolClient.fullness,
+        inebriety: kolClient.inebriety,
+      });
     } catch (e) {
-      console.error(`Session check failed: ${e}`);
+      log.error("Session and inventory refresh failed", e);
+      log.warn("Skipping task processing after a failed data refresh", {
+        loopIteration,
+        retryDelaySeconds: config.LOOP_DELAY,
+      });
       if (shutdownRequested) {
         break;
       }
+      log.debug(`Data refresh failed; waiting ${config.LOOP_DELAY} seconds`, {
+        loopIteration,
+      });
       await new Promise((resolve) => {
         setTimeout(resolve, 1000 * config.LOOP_DELAY);
       });
@@ -58,10 +90,22 @@ const runTrader = async (): Promise<void> => {
         }
 
         let taskIsDone = true;
+        const statusStarted = Date.now();
         try {
           taskIsDone = await task.done(kolClient, state);
+          log.debug(`Status check for task ${task.name}`, {
+            done: taskIsDone,
+            elapsedMs: Date.now() - statusStarted,
+            loopIteration,
+          });
         } catch (e) {
-          console.error(`Status check for task ${task.name} failed: ${e}`);
+          log.warn(
+            `Status check for task ${task.name} failed; checking later tasks`,
+            {
+              loopIteration,
+            },
+          );
+          log.error(`Status check for task ${task.name} failed`, e);
           taskFailed = true;
           continue;
         }
@@ -72,19 +116,39 @@ const runTrader = async (): Promise<void> => {
 
         const logTaskExecution = task !== PollChatTask;
         if (logTaskExecution) {
-          console.log(`Executing task: ${task.name}`);
+          log.info(`Executing task: ${task.name}`, { loopIteration });
         }
         attemptedTask = true;
+        const executeStarted = Date.now();
         try {
           const result = await task.execute(kolClient, state);
           if (!result) {
-            console.error(`Execution of task ${task.name} failed`);
+            log.warn(`Execution of task ${task.name} returned false`, {
+              loopIteration,
+              elapsedMs: Date.now() - executeStarted,
+            });
             taskFailed = true;
-          } else if (config.DEBUG && logTaskExecution) {
-            console.log(`Successfully executed task ${task.name}`);
+          } else {
+            log.debug(`Execution of task ${task.name} completed`, {
+              loopIteration,
+              elapsedMs: Date.now() - executeStarted,
+            });
+            if (logTaskExecution) {
+              log.info(`Successfully executed task ${task.name}`, {
+                loopIteration,
+                elapsedMs: Date.now() - executeStarted,
+              });
+            }
           }
         } catch (e) {
-          console.error(`Execution of task ${task.name} failed: ${e}`);
+          log.warn(
+            `Execution of task ${task.name} failed; stopping this task cycle`,
+            {
+              loopIteration,
+              elapsedMs: Date.now() - executeStarted,
+            },
+          );
+          log.error(`Execution of task ${task.name} threw an exception`, e);
           taskFailed = true;
         }
         break;
@@ -98,11 +162,10 @@ const runTrader = async (): Promise<void> => {
     }
 
     if (!attemptedTask || taskFailed) {
-      if (config.DEBUG) {
-        console.log(
-          `Waiting ${Math.min(config.LOOP_DELAY, config.CHAT_POLL_DELAY)} seconds.`,
-        );
-      }
+      log.debug(
+        `No task attempted or a task failed; waiting ${Math.min(config.LOOP_DELAY, config.CHAT_POLL_DELAY)} seconds`,
+        { loopIteration, attemptedTask, taskFailed },
+      );
       await new Promise((resolve) => {
         setTimeout(
           resolve,
@@ -126,5 +189,5 @@ try {
   kolClient.dispose();
   process.off("SIGINT", handleInterrupt);
   process.off("SIGTERM", handleTermination);
-  console.log("TraderJS shut down cleanly.");
+  log.info("TraderJS shut down cleanly.");
 }

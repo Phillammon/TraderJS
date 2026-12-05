@@ -4,6 +4,13 @@ const MAX_KMAIL_MESSAGE_LENGTH = 2000;
 
 type KmailOptions = NonNullable<Parameters<Client["kmail"]["send"]>[2]>;
 
+export class KmailSendError extends Error {
+  constructor(recipientId: number, reason: string) {
+    super(`Failed to send kmail to player ${recipientId}: ${reason}`);
+    this.name = "KmailSendError";
+  }
+}
+
 export async function sendKmailMessage(
   client: Client,
   recipientId: number,
@@ -12,11 +19,14 @@ export async function sendKmailMessage(
 ): Promise<void> {
   const chunks = splitKmailMessage(message);
   for (const [index, chunk] of chunks.entries()) {
-    await client.kmail.send(
+    const result = await client.kmail.send(
       recipientId,
       chunk,
       index === 0 ? options : undefined,
     );
+    if (!result.success) {
+      throw new KmailSendError(recipientId, result.reason);
+    }
   }
 }
 

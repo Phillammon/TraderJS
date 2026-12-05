@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { config } from "../../config.js";
+import { log } from "../../logger.js";
 import { parseChatCommand } from "./chatCommands.js";
 import { queueUnrecognizedChatMessage } from "./operator.js";
 import { sendKmailMessage } from "./kmailUtils.js";
@@ -11,10 +12,16 @@ export const PollChatTask: Task = {
     Date.now() - state.lastChatPoll < config.CHAT_POLL_DELAY * 1000,
   execute: async (client, state) => {
     const messages = await client.chat.fetch();
+    let privateMessageCount = 0;
+    let queuedCommandCount = 0;
+    let queuedBuyOrderCount = 0;
+    let rejectedMessageCount = 0;
+    log.debug("Fetched chat messages", { messageCount: messages.length });
     for (const message of messages) {
       if (message.type !== "private") {
         continue;
       }
+      privateMessageCount++;
       state.setPlayerName(message.who.id, message.who.name);
       if (message.msg.includes("@")) {
         const timestamp = Number.isNaN(message.time.getTime())
@@ -28,6 +35,12 @@ export const PollChatTask: Task = {
           playerId: message.who.id,
           playerName: message.who.name,
           message: message.msg,
+          timestamp,
+        });
+        queuedBuyOrderCount++;
+        log.debug("Queued chat buy-order request", {
+          playerId: message.who.id,
+          playerName: message.who.name,
           timestamp,
         });
         continue;
@@ -47,6 +60,11 @@ export const PollChatTask: Task = {
           continue;
         }
         state.enqueueChatRequest("forcewithdraw", playerId);
+        queuedCommandCount++;
+        log.debug("Queued force-withdraw chat command", {
+          playerId: message.who.id,
+          targetPlayerId: playerId,
+        });
         await client.chat.send(
           message.who.id,
           `Queued force withdrawal for player ${playerId}.`,
@@ -60,9 +78,18 @@ export const PollChatTask: Task = {
           cancelMatch[1]!,
           message.who.name,
         );
+        queuedCommandCount++;
+        log.debug("Queued cancel-order chat command", {
+          playerId: message.who.id,
+          itemSelector: cancelMatch[1],
+        });
         continue;
       }
       if (/^cancel$/i.test(message.msg.trim())) {
+        rejectedMessageCount++;
+        log.debug("Rejected incomplete cancel-order chat command", {
+          playerId: message.who.id,
+        });
         state.queueOperatorNotification(
           `chat-cancel:${message.who.id}:${Date.now()}`,
           `Player ${message.who.id} sent an invalid cancel command without an item selector. Quoted message: "${message.msg}"`,
@@ -77,7 +104,16 @@ export const PollChatTask: Task = {
       const command = parseChatCommand(message.msg);
       if (command) {
         state.enqueueChatRequest(command, message.who.id);
+        queuedCommandCount++;
+        log.debug("Queued chat command", {
+          playerId: message.who.id,
+          command,
+        });
       } else {
+        rejectedMessageCount++;
+        log.debug("Queued unrecognized private chat message for operator review", {
+          playerId: message.who.id,
+        });
         queueUnrecognizedChatMessage(state, message);
         await client.chat.send(
           message.who.id,
@@ -87,6 +123,13 @@ export const PollChatTask: Task = {
     }
     state.lastChatPoll = Date.now();
     state.save();
+    log.debug("Chat polling completed", {
+      messageCount: messages.length,
+      privateMessageCount,
+      queuedCommandCount,
+      queuedBuyOrderCount,
+      rejectedMessageCount,
+    });
     return true;
   },
 };

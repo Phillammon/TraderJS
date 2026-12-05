@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { config } from "../../config.js";
+import { log } from "../../logger.js";
 import { getItemName } from "../shared/itemUtils.js";
 import {
   type AuditTransaction,
@@ -49,7 +50,7 @@ export const LedgerLogTask: Task = {
     state.pendingAuditTransactions.length = 0;
     state.lastLedgerLogInterval = interval;
     state.save();
-    console.log(`Wrote ledger log to ${filepath}`);
+    log.info(`Wrote ledger log to ${filepath}`);
     return true;
   },
 };

@@ -1,6 +1,7 @@
 import { gameData, type Client } from "kol.js";
 import { config } from "../../config.js";
 import { relevantItemsAndEffects } from "../../gameconstants.js";
+import { log } from "../../logger.js";
 import { getActiveBuyOrdersForItem, getOrderQuantity } from "../../orders.js";
 import { quoteMessage } from "../communication/operator.js";
 import { cancelOrderForPlayer } from "./cancelOrder.js";
@@ -308,7 +309,7 @@ export async function processIncomingKmail(
       parsedOrder.quantity,
       message.time,
     );
-    console.log(
+    log.info(
       `[Trader] Created bot-funded buy order: ${order.quantity.toLocaleString()} x ${parsedOrder.item.name} (item ${parsedOrder.item.id}) at ${parsedOrder.price.toLocaleString()} meat each; ${order.allocatedMeat.toLocaleString()} meat allocated.`,
     );
     const remainingPromotionalMeat = state.getPlayer(
@@ -504,7 +505,7 @@ export async function processIncomingKmail(
     const item = [...message.items.keys()].find(
       (messageItem) => messageItem.id === itemId,
     );
-    console.log(
+    log.info(
       `[Trader] Fulfilled buy order: ${state.getPlayerLabel(senderId)} sold ${quantity.toLocaleString()} x ${item?.name ?? `Item ${itemId}`} (item ${itemId}) to ${state.getPlayerLabel(buyerId)} at ${price.toLocaleString()} meat each (${(quantity * price).toLocaleString()} meat).`,
     );
   }
@@ -644,7 +645,7 @@ export async function processIncomingKmail(
     state.recordSurplusAudit(senderId, receivedMeat, new Map(), message.time);
     throw error;
   }
-  console.log(
+  log.info(
     `[Trader] Created buy order: ${state.getPlayerLabel(senderId)} wants ${orderPlan.quantity.toLocaleString()} x ${orderPlan.item.name} (item ${orderPlan.item.id}) at ${orderPlan.price.toLocaleString()} meat each; ${orderPlan.allocatedMeat.toLocaleString()} meat allocated${releasedMeat > 0 ? `, including ${releasedMeat.toLocaleString()} meat released from the replaced order` : ""}.`,
   );
   const surplusMeat = Math.max(

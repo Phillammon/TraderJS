@@ -1,4 +1,5 @@
 import type { Task } from "../../types.js";
+import { log } from "../../logger.js";
 
 export const PruneProcessedKmailsTask: Task = {
   name: "Prune Processed Kmail IDs",
@@ -19,7 +20,7 @@ export const PruneProcessedKmailsTask: Task = {
     }
     if (prunedCount > 0) {
       state.save();
-      console.log(
+      log.info(
         `Pruned ${prunedCount} processed kmail ID(s) no longer in the inbox.`,
       );
     }

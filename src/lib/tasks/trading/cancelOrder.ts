@@ -3,6 +3,7 @@ import { PROMOTIONAL_ACCOUNT_ID, type TraderState } from "../../state.js";
 import { sendKmailMessage } from "../communication/kmailUtils.js";
 import { getCommandAccountId } from "../account/commandAccount.js";
 import { findItemByName } from "../shared/itemUtils.js";
+import { log } from "../../logger.js";
 import type { Task } from "../../types.js";
 
 type CancelResult = {
@@ -39,7 +40,7 @@ export async function cancelOrderForPlayer(
       message: `${accountDescription} have an active buy order for ${item.name} (item ${item.id}).`,
     };
   }
-  console.log(
+  log.info(
     `[Trader] Cancelled ${playerId === PROMOTIONAL_ACCOUNT_ID ? "bot-funded" : state.getPlayerLabel(playerId)} buy order for ${item.name} (item ${item.id}); ${releasedMeat.toLocaleString()} reserved meat released.`,
   );
   return {
