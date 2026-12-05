@@ -3,10 +3,7 @@ import * as path from "node:path";
 import { config } from "../../config.js";
 import { log } from "../../logger.js";
 import { getItemName } from "../shared/itemUtils.js";
-import {
-  type AuditTransaction,
-  type TraderState,
-} from "../../state.js";
+import { type AuditTransaction, type TraderState } from "../../state.js";
 import type { Task } from "../../types.js";
 
 function getLedgerLogInterval(): number {

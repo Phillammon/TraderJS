@@ -2,7 +2,7 @@ import { gameData } from "kol.js";
 import { PROMOTIONAL_ACCOUNT_ID, type TraderState } from "../../state.js";
 import { sendKmailMessage } from "../communication/kmailUtils.js";
 import { getCommandAccountId } from "../account/commandAccount.js";
-import { findItemByName } from "../shared/itemUtils.js";
+import { findItemByName, formatItemName } from "../shared/itemUtils.js";
 import { log } from "../../logger.js";
 import type { Task } from "../../types.js";
 
@@ -33,21 +33,22 @@ export async function cancelOrderForPlayer(
   }
 
   const releasedMeat = state.cancelBuyOrder(playerId, item.id);
+  const displayName = formatItemName(item.name);
   const accountDescription =
     playerId === PROMOTIONAL_ACCOUNT_ID ? "The bot doesn't" : "You don't";
   if (releasedMeat === 0) {
     return {
-      message: `${accountDescription} have an active buy order for ${item.name} (item ${item.id}).`,
+      message: `${accountDescription} have an active buy order for ${displayName} (item ${item.id}).`,
     };
   }
   log.info(
-    `[Trader] Cancelled ${playerId === PROMOTIONAL_ACCOUNT_ID ? "bot-funded" : state.getPlayerLabel(playerId)} buy order for ${item.name} (item ${item.id}); ${releasedMeat.toLocaleString()} reserved meat released.`,
+    `[Trader] Cancelled ${playerId === PROMOTIONAL_ACCOUNT_ID ? "bot-funded" : state.getPlayerLabel(playerId)} buy order for ${displayName} (item ${item.id}); ${releasedMeat.toLocaleString()} reserved meat released.`,
   );
   return {
     message:
       playerId === PROMOTIONAL_ACCOUNT_ID
-        ? `Cancelled the bot-funded buy order for ${item.name} (item ${item.id}) and released ${releasedMeat.toLocaleString()} bot-owned meat.`
-        : `Cancelled your buy order for ${item.name} (item ${item.id}) and moved ${releasedMeat.toLocaleString()} reserved meat to your surplus.`,
+        ? `Cancelled the bot-funded buy order for ${displayName} (item ${item.id}) and released ${releasedMeat.toLocaleString()} bot-owned meat.`
+        : `Cancelled your buy order for ${displayName} (item ${item.id}) and moved ${releasedMeat.toLocaleString()} reserved meat to your surplus.`,
   };
 }
 

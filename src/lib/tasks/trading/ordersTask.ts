@@ -28,7 +28,9 @@ export const OrdersTask: Task = {
             ].join("\n");
           }),
       )
-    ).toSorted();
+    ).toSorted((lineA, lineB) =>
+      lineA.localeCompare(lineB, undefined, { sensitivity: "accent" }),
+    );
     const aggregatedOrders = aggregateBuyOrders(state.players, accountId);
     const marketLines = (
       await Promise.all(
@@ -51,7 +53,9 @@ export const OrdersTask: Task = {
           return `${itemName} (ID ${itemId})\n${highestLevels.join("\n")}`;
         }),
       )
-    ).toSorted();
+    ).toSorted((lineA, lineB) =>
+      lineA.localeCompare(lineB, undefined, { sensitivity: "accent" }),
+    );
     await sendKmailMessage(
       client,
       playerId,

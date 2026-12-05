@@ -25,6 +25,7 @@
     "typescript": "^6.0.3"
   },
   "dependencies": {
+    "entities": "^7.0.1",
     "kol.js": "^0.15.9",
     "ts-dotenv": "^0.9.1"
   }

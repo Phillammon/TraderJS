@@ -10,7 +10,7 @@ import {
   getCommandAccountId,
   getCurrentMeat,
 } from "../account/commandAccount.js";
-import { findItemByName } from "../shared/itemUtils.js";
+import { findItemByName, formatItemName } from "../shared/itemUtils.js";
 import { sendWithdrawal } from "../account/withdrawalSupport.js";
 import {
   MAX_BUY_ORDER_PRICE,
@@ -310,14 +310,14 @@ export async function processIncomingKmail(
       message.time,
     );
     log.info(
-      `[Trader] Created bot-funded buy order: ${order.quantity.toLocaleString()} x ${parsedOrder.item.name} (item ${parsedOrder.item.id}) at ${parsedOrder.price.toLocaleString()} meat each; ${order.allocatedMeat.toLocaleString()} meat allocated.`,
+      `[Trader] Created bot-funded buy order: ${order.quantity.toLocaleString()} x ${formatItemName(parsedOrder.item.name)} (item ${parsedOrder.item.id}) at ${parsedOrder.price.toLocaleString()} meat each; ${order.allocatedMeat.toLocaleString()} meat allocated.`,
     );
     const remainingPromotionalMeat = state.getPlayer(
       PROMOTIONAL_ACCOUNT_ID,
     ).surplusMeat;
     return {
       reply: [
-        `Bot-funded buy order set up: ${order.quantity.toLocaleString()} x ${parsedOrder.item.name} at ${parsedOrder.price.toLocaleString()} meat each (${order.allocatedMeat.toLocaleString()} meat allocated from bot-owned funds).`,
+        `Bot-funded buy order set up: ${order.quantity.toLocaleString()} x ${formatItemName(parsedOrder.item.name)} at ${parsedOrder.price.toLocaleString()} meat each (${order.allocatedMeat.toLocaleString()} meat allocated from bot-owned funds).`,
         `${remainingPromotionalMeat.toLocaleString()} bot-owned meat remains unallocated.`,
         ...(attachedAssets
           ? [
@@ -506,7 +506,7 @@ export async function processIncomingKmail(
       (messageItem) => messageItem.id === itemId,
     );
     log.info(
-      `[Trader] Fulfilled buy order: ${state.getPlayerLabel(senderId)} sold ${quantity.toLocaleString()} x ${item?.name ?? `Item ${itemId}`} (item ${itemId}) to ${state.getPlayerLabel(buyerId)} at ${price.toLocaleString()} meat each (${(quantity * price).toLocaleString()} meat).`,
+      `[Trader] Fulfilled buy order: ${state.getPlayerLabel(senderId)} sold ${quantity.toLocaleString()} x ${item ? formatItemName(item.name) : `Item ${itemId}`} (item ${itemId}) to ${state.getPlayerLabel(buyerId)} at ${price.toLocaleString()} meat each (${(quantity * price).toLocaleString()} meat).`,
     );
   }
   for (const [itemId, quantity] of surplusItems) {
@@ -544,13 +544,13 @@ export async function processIncomingKmail(
     const fulfilledLines = await Promise.all(
       fulfillments.map(async ({ itemId, quantity, price }) => {
         const item = await gameData.findItemById(itemId);
-        return `- Matched ${quantity.toLocaleString()} x ${item?.name ?? `Item #${itemId}`} at ${price.toLocaleString()} meat each.`;
+        return `- Matched ${quantity.toLocaleString()} x ${item ? formatItemName(item.name) : `Item #${itemId}`} at ${price.toLocaleString()} meat each.`;
       }),
     );
     const surplusLines = await Promise.all(
       [...surplusItems].map(async ([itemId, quantity]) => {
         const item = await gameData.findItemById(itemId);
-        const itemName = item?.name ?? `Item #${itemId}`;
+        const itemName = item ? formatItemName(item.name) : `Item #${itemId}`;
         const reason = getSurplusReason(
           itemId,
           buyOrderVolume.get(itemId) ?? 0,
@@ -625,7 +625,7 @@ export async function processIncomingKmail(
         ? `All ${receivedMeat.toLocaleString()} attached meat has been added to your surplus balance.`
         : "Your existing surplus remains unchanged.";
     return {
-      reply: `I couldn't create a buy order for ${parsedOrder.item.name}: the requested order requires ${requiredMeat.toLocaleString()} meat, but only ${availableOrderMeat.toLocaleString()} meat is available from your surplus and this message. ${receipt} ${await formatSurplusBalance(state, senderId)}`,
+      reply: `I couldn't create a buy order for ${formatItemName(parsedOrder.item.name)}: the requested order requires ${requiredMeat.toLocaleString()} meat, but only ${availableOrderMeat.toLocaleString()} meat is available from your surplus and this message. ${receipt} ${await formatSurplusBalance(state, senderId)}`,
       rejectionReason,
     };
   }
@@ -649,7 +649,7 @@ export async function processIncomingKmail(
     throw error;
   }
   log.info(
-    `[Trader] Created buy order: ${state.getPlayerLabel(senderId)} wants ${orderPlan.quantity.toLocaleString()} x ${orderPlan.item.name} (item ${orderPlan.item.id}) at ${orderPlan.price.toLocaleString()} meat each; ${orderPlan.allocatedMeat.toLocaleString()} meat allocated${releasedMeat > 0 ? `, including ${releasedMeat.toLocaleString()} meat released from the replaced order` : ""}.`,
+    `[Trader] Created buy order: ${state.getPlayerLabel(senderId)} wants ${orderPlan.quantity.toLocaleString()} x ${formatItemName(orderPlan.item.name)} (item ${orderPlan.item.id}) at ${orderPlan.price.toLocaleString()} meat each; ${orderPlan.allocatedMeat.toLocaleString()} meat allocated${releasedMeat > 0 ? `, including ${releasedMeat.toLocaleString()} meat released from the replaced order` : ""}.`,
   );
   const surplusMeat = Math.max(
     0,
@@ -658,7 +658,7 @@ export async function processIncomingKmail(
   state.recordSurplusAudit(senderId, surplusMeat, new Map(), message.time);
   return {
     reply: [
-      `Buy order set up: ${orderPlan.quantity.toLocaleString()} x ${orderPlan.item.name} at ${orderPlan.price.toLocaleString()} meat each (${orderPlan.allocatedMeat.toLocaleString()} meat allocated).`,
+      `Buy order set up: ${orderPlan.quantity.toLocaleString()} x ${formatItemName(orderPlan.item.name)} at ${orderPlan.price.toLocaleString()} meat each (${orderPlan.allocatedMeat.toLocaleString()} meat allocated).`,
       ...(surplusMeat > 0
         ? [
             `Added ${surplusMeat.toLocaleString()} meat to surplus${releasedMeat > 0 ? `, including ${releasedMeat.toLocaleString()} meat released from your previous order` : ""}.`,
@@ -702,7 +702,8 @@ function getSurplusReason(
 
 function formatRejectedKmail(message: Kmail, reason: string): string {
   const attachedItems = [...message.items].map(
-    ([item, quantity]) => `${quantity.toLocaleString()} x ${item.name}`,
+    ([item, quantity]) =>
+      `${quantity.toLocaleString()} x ${formatItemName(item.name)}`,
   );
   return [
     `Rejected incoming kmail #${message.id} from ${message.who.name} (player ${message.who.id}).`,
@@ -729,7 +730,7 @@ async function formatSurplusBalance(
       .filter(([, quantity]) => quantity > 0)
       .map(async ([itemId, quantity]) => {
         const item = await gameData.findItemById(itemId);
-        return `${quantity.toLocaleString()} x ${item?.name ?? `Item #${itemId}`}`;
+        return `${quantity.toLocaleString()} x ${item ? formatItemName(item.name) : `Item #${itemId}`}`;
       }),
   );
   return `Current surplus: ${player.surplusMeat.toLocaleString()} meat; ${items.length > 0 ? items.join(", ") : "no surplus items"}.`;
@@ -831,7 +832,7 @@ async function parseBuyOrder(text: string): Promise<
   if (!item.tradeable && !item.gift) {
     return {
       ok: false,
-      reason: `${item.name} is not tradeable and is not marked as a gift item, so it cannot be used for a buy order.`,
+      reason: `${formatItemName(item.name)} is not tradeable and is not marked as a gift item, so it cannot be used for a buy order.`,
     };
   }
   return {
