@@ -60,5 +60,5 @@ export const TraderTasks: Task[] = [
   SpamOffChatEffectsTask,
   ChatBeaconTask,
   PollChatTask,
-  LedgerLogTask,
+  //LedgerLogTask,
 ];
