@@ -73,7 +73,6 @@ export async function sendWithdrawal(
       items: report.surplusItems,
     });
     applyTransactionWithdrawals(stored.transactions, report.allocations);
-    state.save();
   }
 }
 

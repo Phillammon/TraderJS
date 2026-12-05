@@ -19,7 +19,6 @@ export const PruneProcessedKmailsTask: Task = {
       }
     }
     if (prunedCount > 0) {
-      state.save();
       log.info(
         `Pruned ${prunedCount} processed kmail ID(s) no longer in the inbox.`,
       );

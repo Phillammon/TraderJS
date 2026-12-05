@@ -68,7 +68,6 @@ export const ParseKmailTask: Task = {
       });
       if (action) {
         state.queueKmailAction(message.id, action);
-        state.save();
         continue;
       }
 

@@ -136,7 +136,6 @@ export const PollChatTask: Task = {
       }
     }
     state.lastChatPoll = Date.now();
-    state.save();
     log.debug("Chat polling completed", {
       messageCount: messages.length,
       privateMessageCount,

@@ -36,7 +36,6 @@ export const KmailRepliesTask: Task = {
         });
       }
       state.completeKmailReply(kmailId);
-      state.save();
     }
     return true;
   },

@@ -39,7 +39,6 @@ export const WithdrawTask: Task = {
         state.getPlayer(playerId).name,
       );
       state.completeChatRequest("withdraw", playerId);
-      state.save();
       return true;
     }
     const recipient = await client.players.fetch(playerId);
@@ -52,7 +51,6 @@ export const WithdrawTask: Task = {
         state.getPlayer(playerId).name,
       );
       state.completeChatRequest("withdraw", playerId);
-      state.save();
       return true;
     }
 
@@ -67,7 +65,6 @@ export const WithdrawTask: Task = {
         recipient.name,
       );
       state.completeChatRequest("withdraw", playerId);
-      state.save();
       return true;
     }
 
@@ -86,7 +83,6 @@ export const WithdrawTask: Task = {
         recipient.name,
       );
       state.completeChatRequest("withdraw", playerId);
-      state.save();
       return true;
     }
 
@@ -105,7 +101,6 @@ export const WithdrawTask: Task = {
     }
     await sendWithdrawal(client, playerId, available, stored, state);
     state.completeChatRequest("withdraw", playerId);
-    state.save();
     return true;
   },
 };

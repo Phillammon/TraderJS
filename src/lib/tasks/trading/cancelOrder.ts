@@ -80,7 +80,6 @@ export const CancelOrderTask: Task = {
       );
     }
     state.completeCancelRequest(request);
-    state.save();
     return true;
   },
 };

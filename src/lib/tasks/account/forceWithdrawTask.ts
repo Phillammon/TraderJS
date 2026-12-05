@@ -17,7 +17,6 @@ export const ForceWithdrawTask: Task = {
     const available = getWithdrawableAssets(stored);
     if (available.items.size === 0 && available.meat === 0) {
       state.completeChatRequest("forcewithdraw", playerId);
-      state.save();
       await sendKmailMessage(
         client,
         config.OPERATOR_ID,
@@ -30,7 +29,6 @@ export const ForceWithdrawTask: Task = {
 
     await sendWithdrawal(client, playerId, available, stored, state);
     state.completeChatRequest("forcewithdraw", playerId);
-    state.save();
     const itemTypeCount = available.items.size;
     await sendKmailMessage(
       client,

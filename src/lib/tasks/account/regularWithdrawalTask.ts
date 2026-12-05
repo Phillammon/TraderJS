@@ -29,7 +29,6 @@ export const RegularWithdrawalTask: Task = {
           );
         }
         state.unallocatePromotionalAssets(totalMeat);
-        state.save();
         continue;
       }
       const available = getWithdrawableAssets(stored);
@@ -57,11 +56,9 @@ export const RegularWithdrawalTask: Task = {
       }
 
       await sendWithdrawal(client, playerId, available, stored, state);
-      state.save();
     }
 
     state.lastWithdrawalInterval = getWithdrawalInterval();
-    state.save();
     return true;
   },
 };

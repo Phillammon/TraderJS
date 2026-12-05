@@ -142,7 +142,6 @@ export async function processQueuedChatBuyOrders(
         ),
       );
     }
-    state.save();
   }
 }
 
@@ -181,7 +180,6 @@ export function finishKmailProcessing(
       formatRejectedKmail(message, result.rejectionReason),
     );
   }
-  state.save();
 }
 
 function isGiftPackage(itemId: number): boolean {

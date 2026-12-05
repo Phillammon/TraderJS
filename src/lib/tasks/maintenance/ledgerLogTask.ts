@@ -46,7 +46,6 @@ export const LedgerLogTask: Task = {
 
     state.pendingAuditTransactions.length = 0;
     state.lastLedgerLogInterval = interval;
-    state.save();
     log.info(`Wrote ledger log to ${filepath}`);
     return true;
   },

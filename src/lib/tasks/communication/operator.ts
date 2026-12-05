@@ -48,7 +48,6 @@ export const OperatorNotificationsTask: Task = {
         state.getPlayer(config.OPERATOR_ID).name,
       );
       state.completeOperatorNotification(notificationId);
-      state.save();
     }
     return true;
   },

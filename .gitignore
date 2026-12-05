@@ -143,4 +143,5 @@ vite.config.ts.timestamp-*
 .vite/
 
 trader_state.json
+trader_state.sqlite*
 ledger_logs

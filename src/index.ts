@@ -5,13 +5,21 @@ import { loadRelevantItemsAndEffects } from "./lib/gameconstants.js";
 import { log } from "./lib/logger.js";
 import { PollChatTask, TraderTasks } from "./lib/tasks/index.js";
 import { TraderState } from "./lib/state.js";
+import { startOrderWebServer } from "./lib/webserver.js";
 
 const kolClient = new Client(config.KOL_USER, config.KOL_PASS);
-const state = new TraderState(config.STATE_FILE);
+const state = new TraderState(config.STATE_DB_FILE, config.STATE_FILE);
+if (state.migratedLegacyState) {
+  log.info("Imported legacy JSON state into SQLite", {
+    legacyStateFile: config.STATE_FILE,
+    stateDatabaseFile: config.STATE_DB_FILE,
+  });
+}
+let orderWebServer: Awaited<ReturnType<typeof startOrderWebServer>> | undefined;
 let shutdownRequested = false;
 
 log.info("Starting TraderJS", {
-  stateFile: config.STATE_FILE,
+  stateDatabaseFile: config.STATE_DB_FILE,
   loopDelaySeconds: config.LOOP_DELAY,
   chatPollDelaySeconds: config.CHAT_POLL_DELAY,
   debug: config.DEBUG,
@@ -154,7 +162,11 @@ const runTrader = async (): Promise<void> => {
         break;
       }
     } finally {
-      state.save();
+      try {
+        await orderWebServer?.refresh();
+      } catch (e) {
+        log.error("Refreshing the web order snapshot failed", e);
+      }
     }
 
     if (shutdownRequested) {
@@ -177,16 +189,24 @@ const runTrader = async (): Promise<void> => {
 };
 
 try {
-  state.save();
   await kolClient.login();
   await kolClient.loadGameData();
   await loadRelevantItemsAndEffects();
+  orderWebServer = await startOrderWebServer(state);
+  log.info(
+    `Live order webserver listening on http://localhost:${orderWebServer.port}`,
+  );
   if (!shutdownRequested) {
     await runTrader();
   }
 } finally {
-  state.save();
+  try {
+    await orderWebServer?.close();
+  } catch (e) {
+    log.error("Closing the web order server failed", e);
+  }
   kolClient.dispose();
+  state.close();
   process.off("SIGINT", handleInterrupt);
   process.off("SIGTERM", handleTermination);
   log.info("TraderJS shut down cleanly.");

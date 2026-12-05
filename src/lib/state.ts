@@ -1,5 +1,6 @@
 import * as fs from "node:fs";
-import { config } from "./config.js";
+import * as path from "node:path";
+import Database from "better-sqlite3";
 
 export const MIN_BUY_ORDER_PRICE = 100;
 export const MAX_BUY_ORDER_PRICE = 1_000_000_000;
@@ -146,6 +147,199 @@ type StoredState = {
   chatQueues?: Partial<Record<ChatCommand, number[]>>;
 };
 
+const tracked = <T>(value: T, changed: () => void): T => {
+  const proxies = new WeakMap<object, object>();
+  const wrap = <V>(current: V): V => {
+    if (current === null || typeof current !== "object") {
+      return current;
+    }
+    const existing = proxies.get(current);
+    if (existing) {
+      return existing as V;
+    }
+    if (current instanceof Map) {
+      let proxy: Map<unknown, unknown>;
+      proxy = new Proxy(current, {
+        get(target, property) {
+          if (property === "set") {
+            return (key: unknown, next: unknown) => {
+              target.set(key, next);
+              changed();
+              return proxy;
+            };
+          }
+          if (property === "delete") {
+            return (key: unknown) => {
+              const deleted = target.delete(key);
+              if (deleted) changed();
+              return deleted;
+            };
+          }
+          if (property === "clear") {
+            return () => {
+              if (target.size > 0) {
+                target.clear();
+                changed();
+              }
+            };
+          }
+          if (property === "get") {
+            return (key: unknown) => wrap(target.get(key));
+          }
+          if (property === "values") {
+            return function* () {
+              for (const entry of target.values()) yield wrap(entry);
+            };
+          }
+          if (property === "entries" || property === Symbol.iterator) {
+            return function* () {
+              for (const [key, entry] of target.entries()) {
+                yield [key, wrap(entry)] as const;
+              }
+            };
+          }
+          if (property === "forEach") {
+            return (
+              callback: (
+                item: unknown,
+                key: unknown,
+                map: Map<unknown, unknown>,
+              ) => void,
+              thisArg?: unknown,
+            ) =>
+              target.forEach((entry, key) =>
+                callback.call(thisArg, wrap(entry), key, proxy),
+              );
+          }
+          const member = Reflect.get(target, property, target);
+          return typeof member === "function" ? member.bind(target) : member;
+        },
+      });
+      proxies.set(current, proxy);
+      return proxy as V;
+    }
+    if (current instanceof Set) {
+      let proxy: Set<unknown>;
+      proxy = new Proxy(current, {
+        get(target, property) {
+          if (property === "add") {
+            return (next: unknown) => {
+              const size = target.size;
+              target.add(next);
+              if (target.size !== size) changed();
+              return proxy;
+            };
+          }
+          if (property === "delete") {
+            return (entry: unknown) => {
+              const deleted = target.delete(entry);
+              if (deleted) changed();
+              return deleted;
+            };
+          }
+          if (property === "clear") {
+            return () => {
+              if (target.size > 0) {
+                target.clear();
+                changed();
+              }
+            };
+          }
+          if (property === "values" || property === "keys") {
+            return target[property].bind(target);
+          }
+          if (property === Symbol.iterator) {
+            return target[Symbol.iterator].bind(target);
+          }
+          if (property === "entries") return target.entries.bind(target);
+          if (property === "forEach") return target.forEach.bind(target);
+          const member = Reflect.get(target, property, target);
+          return typeof member === "function" ? member.bind(target) : member;
+        },
+      });
+      proxies.set(current, proxy);
+      return proxy as V;
+    }
+    if (Array.isArray(current)) {
+      const mutators = new Set([
+        "copyWithin",
+        "fill",
+        "pop",
+        "push",
+        "reverse",
+        "shift",
+        "sort",
+        "splice",
+        "unshift",
+      ]);
+      let proxy: unknown[];
+      proxy = new Proxy(current, {
+        get(target, property, receiver) {
+          if (typeof property === "string" && mutators.has(property)) {
+            return (...args: unknown[]) => {
+              const result = Reflect.apply(
+                Array.prototype[property as keyof unknown[]] as (
+                  ...values: unknown[]
+                ) => unknown,
+                target,
+                args,
+              );
+              changed();
+              return result;
+            };
+          }
+          return wrap(Reflect.get(target, property, receiver));
+        },
+        set(target, property, next) {
+          const previous = Reflect.get(target, property);
+          const result = Reflect.set(target, property, next);
+          if (result && previous !== next) changed();
+          return result;
+        },
+        deleteProperty(target, property) {
+          const deleted = Reflect.deleteProperty(target, property);
+          if (deleted) changed();
+          return deleted;
+        },
+      });
+      proxies.set(current, proxy);
+      return proxy as V;
+    }
+    const proxy = new Proxy(current, {
+      get(target, property, receiver) {
+        return wrap(Reflect.get(target, property, receiver));
+      },
+      set(target, property, next, receiver) {
+        const previous = Reflect.get(target, property, receiver);
+        const result = Reflect.set(target, property, next, receiver);
+        if (result && previous !== next) changed();
+        return result;
+      },
+      deleteProperty(target, property) {
+        const deleted = Reflect.deleteProperty(target, property);
+        if (deleted) changed();
+        return deleted;
+      },
+    });
+    proxies.set(current, proxy);
+    return proxy as V;
+  };
+  return wrap(value);
+};
+
+type PersistGroup =
+  | "players"
+  | "audit"
+  | "processedKmails"
+  | "kmailActions"
+  | "chatBuyOrders"
+  | "seenChatBuyOrders"
+  | "kmailReplies"
+  | "operatorNotifications"
+  | "cancelQueue"
+  | "chatQueues"
+  | "values";
+
 export type ChatCommand =
   | "help"
   | "orders"
@@ -164,6 +358,7 @@ export class TraderState {
   public lastChatPoll = 0;
   public lastWithdrawalInterval = -1;
   public lastLedgerLogInterval = -1;
+  public migratedLegacyState = false;
   public pendingAuditTransactions: AuditTransaction[] = [];
   public readonly processedKmailIds = new Set<number>();
   public readonly pendingKmailActions = new Map<number, KmailAction>();
@@ -178,15 +373,166 @@ export class TraderState {
   public readonly balanceQueue: number[] = [];
   public readonly forceWithdrawQueue: number[] = [];
   private readonly stateFile: string;
+  private readonly legacyStateFile: string | undefined;
+  private readonly database: Database.Database;
+  private hydrating = false;
 
-  constructor(stateFile: string) {
-    this.stateFile = stateFile;
+  constructor(databaseFile: string, legacyStateFile?: string) {
+    this.stateFile = databaseFile;
+    this.legacyStateFile = legacyStateFile;
+    if (databaseFile !== ":memory:") {
+      fs.mkdirSync(path.dirname(path.resolve(databaseFile)), {
+        recursive: true,
+      });
+    }
+    this.database = new Database(databaseFile);
+    this.database.pragma("journal_mode = WAL");
+    this.database.pragma("foreign_keys = ON");
+    this.database.exec(`
+      CREATE TABLE IF NOT EXISTS state_values (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS players (
+        player_id INTEGER PRIMARY KEY,
+        name TEXT,
+        meat REAL NOT NULL,
+        surplus_meat INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS buy_orders (
+        player_id INTEGER NOT NULL REFERENCES players(player_id) ON DELETE CASCADE,
+        item_id INTEGER NOT NULL,
+        meat REAL NOT NULL,
+        price REAL NOT NULL,
+        last_modified TEXT NOT NULL,
+        PRIMARY KEY (player_id, item_id)
+      );
+      CREATE TABLE IF NOT EXISTS player_items (
+        player_id INTEGER NOT NULL REFERENCES players(player_id) ON DELETE CASCADE,
+        item_id INTEGER NOT NULL,
+        quantity REAL NOT NULL,
+        surplus_quantity INTEGER NOT NULL,
+        PRIMARY KEY (player_id, item_id)
+      );
+      CREATE TABLE IF NOT EXISTS player_transactions (
+        player_id INTEGER NOT NULL REFERENCES players(player_id) ON DELETE CASCADE,
+        position INTEGER NOT NULL,
+        transaction_json TEXT NOT NULL,
+        PRIMARY KEY (player_id, position)
+      );
+      CREATE TABLE IF NOT EXISTS audit_transactions (
+        position INTEGER PRIMARY KEY,
+        transaction_json TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS processed_kmails (
+        kmail_id INTEGER PRIMARY KEY,
+        position INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS pending_kmail_actions (
+        kmail_id INTEGER PRIMARY KEY,
+        action TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS pending_chat_buy_orders (
+        request_id TEXT PRIMARY KEY,
+        request TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS seen_chat_buy_order_ids (
+        request_id TEXT PRIMARY KEY,
+        position INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS pending_kmail_replies (
+        reply_id TEXT PRIMARY KEY,
+        reply TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS pending_operator_notifications (
+        notification_id TEXT PRIMARY KEY,
+        message TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS cancel_queue (
+        position INTEGER PRIMARY KEY,
+        player_id INTEGER NOT NULL,
+        player_name TEXT,
+        item TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS chat_queue (
+        command TEXT NOT NULL,
+        position INTEGER NOT NULL,
+        player_id INTEGER NOT NULL,
+        PRIMARY KEY (command, position)
+      );
+    `);
+    this.players = tracked(this.players, () =>
+      this.persistRelational(false, "players"),
+    );
+    this.pendingAuditTransactions = tracked(
+      this.pendingAuditTransactions,
+      () => this.persistRelational(false, "audit"),
+    );
+    this.processedKmailIds = tracked(
+      this.processedKmailIds,
+      () => this.persistRelational(false, "processedKmails"),
+    );
+    this.pendingKmailActions = tracked(
+      this.pendingKmailActions,
+      () => this.persistRelational(false, "kmailActions"),
+    );
+    this.pendingChatBuyOrders = tracked(
+      this.pendingChatBuyOrders,
+      () => this.persistRelational(false, "chatBuyOrders"),
+    );
+    this.seenChatBuyOrderIds = tracked(
+      this.seenChatBuyOrderIds,
+      () => this.persistRelational(false, "seenChatBuyOrders"),
+    );
+    this.pendingKmailReplies = tracked(
+      this.pendingKmailReplies,
+      () => this.persistRelational(false, "kmailReplies"),
+    );
+    this.pendingOperatorNotifications = tracked(
+      this.pendingOperatorNotifications,
+      () => this.persistRelational(false, "operatorNotifications"),
+    );
+    this.cancelQueue = tracked(this.cancelQueue, () =>
+      this.persistRelational(false, "cancelQueue"),
+    );
+    this.helpQueue = tracked(this.helpQueue, () =>
+      this.persistRelational(false, "chatQueues"),
+    );
+    this.ordersQueue = tracked(this.ordersQueue, () =>
+      this.persistRelational(false, "chatQueues"),
+    );
+    this.withdrawQueue = tracked(this.withdrawQueue, () =>
+      this.persistRelational(false, "chatQueues"),
+    );
+    this.balanceQueue = tracked(this.balanceQueue, () =>
+      this.persistRelational(false, "chatQueues"),
+    );
+    this.forceWithdrawQueue = tracked(this.forceWithdrawQueue, () =>
+      this.persistRelational(false, "chatQueues"),
+    );
+    for (const key of [
+      "lastBeacon",
+      "lastChatPoll",
+      "lastWithdrawalInterval",
+      "lastLedgerLogInterval",
+    ] as const) {
+      let value = this[key];
+      Object.defineProperty(this, key, {
+        configurable: true,
+        enumerable: true,
+        get: () => value,
+        set: (next: number) => {
+          if (value !== next) {
+            value = next;
+            this.persistRelational(false, "values");
+          }
+        },
+      });
+    }
+    this.hydrating = true;
     this.lastBeacon = this.currentBeacon();
+    this.hydrating = false;
     this.load();
-  }
-
-  public rollover(): void {
-    this.save();
   }
 
   public getPlayer(playerId: number): PlayerState {
@@ -210,7 +556,7 @@ export class TraderState {
       this.players.set(playerId, player);
     }
 
-    return player;
+    return this.players.get(playerId)!;
   }
 
   public setPlayerName(playerId: number, name: string): void {
@@ -378,6 +724,42 @@ export class TraderState {
   }
 
   public load(): void {
+    const initialized = this.database
+      .prepare("SELECT 1 FROM state_values WHERE key = 'initialized'")
+      .get();
+    const previousDocument = this.hasTable("state_documents")
+      ? (this.database
+          .prepare("SELECT payload FROM state_documents WHERE id = 1")
+          .get() as { payload: string } | undefined)
+      : undefined;
+    const legacyStateFile =
+      !initialized &&
+      !previousDocument &&
+      this.legacyStateFile &&
+      path.resolve(this.legacyStateFile) !== path.resolve(this.stateFile) &&
+      fs.existsSync(this.legacyStateFile)
+        ? this.legacyStateFile
+        : undefined;
+    if (initialized) {
+      this.loadJson(this.readRelationalState());
+      return;
+    }
+    const stateJson =
+      previousDocument?.payload ??
+      (legacyStateFile ? fs.readFileSync(legacyStateFile, "utf8") : undefined);
+    if (stateJson === undefined) {
+      this.loadJson('{"players":{}}');
+      this.persistRelational();
+      return;
+    }
+    this.loadJson(stateJson);
+    this.persistRelational(Boolean(previousDocument));
+    if (legacyStateFile) {
+      this.migratedLegacyState = true;
+    }
+  }
+
+  private reset(): void {
     this.players.clear();
     this.helpQueue.length = 0;
     this.ordersQueue.length = 0;
@@ -396,13 +778,427 @@ export class TraderState {
     this.pendingKmailReplies.clear();
     this.pendingOperatorNotifications.clear();
     this.cancelQueue.length = 0;
-    if (!fs.existsSync(this.stateFile)) {
-      return;
+  }
+
+  private hasTable(tableName: string): boolean {
+    return Boolean(
+      this.database
+        .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
+        .get(tableName),
+    );
+  }
+
+  private readRelationalState(): string {
+    return TraderState.readDatabaseJson(this.database);
+  }
+
+  public static readDatabaseJson(database: Database.Database): string {
+    const stored: Record<string, unknown> = {
+      players: {},
+      pendingAuditTransactions: [],
+      processedKmailIds: [],
+      pendingKmailActions: {},
+      pendingChatBuyOrders: {},
+      seenChatBuyOrderIds: [],
+      pendingKmailReplies: {},
+      pendingOperatorNotifications: {},
+      cancelQueue: [],
+      chatQueues: {},
+    };
+    const players = stored.players as Record<string, Record<string, unknown>>;
+    const values = database
+      .prepare("SELECT key, value FROM state_values")
+      .all() as { key: string; value: string }[];
+    for (const { key, value } of values) {
+      if (key !== "initialized") stored[key] = JSON.parse(value) as unknown;
     }
 
-    const stored = JSON.parse(
-      fs.readFileSync(this.stateFile, "utf8"),
-    ) as unknown;
+    const playerRows = database
+      .prepare(
+        "SELECT player_id, name, meat, surplus_meat FROM players ORDER BY player_id",
+      )
+      .all() as {
+      player_id: number;
+      name: string | null;
+      meat: number;
+      surplus_meat: number;
+    }[];
+    for (const player of playerRows) {
+      players[String(player.player_id)] = {
+        ...(player.name === null ? {} : { name: player.name }),
+        meat: player.meat,
+        surplusMeat: player.surplus_meat,
+        orders: {},
+        items: {},
+        surplusItems: {},
+        transactions: [],
+      };
+    }
+    const orders = database
+      .prepare(
+        "SELECT player_id, item_id, meat, price, last_modified FROM buy_orders ORDER BY player_id, item_id",
+      )
+      .all() as {
+      player_id: number;
+      item_id: number;
+      meat: number;
+      price: number;
+      last_modified: string;
+    }[];
+    for (const order of orders) {
+      const player = players[String(order.player_id)]!;
+      (player.orders as Record<string, unknown>)[String(order.item_id)] = {
+        meat: order.meat,
+        price: order.price,
+        lastModified: order.last_modified,
+      };
+    }
+    const items = database
+      .prepare(
+        "SELECT player_id, item_id, quantity, surplus_quantity FROM player_items ORDER BY player_id, item_id",
+      )
+      .all() as {
+      player_id: number;
+      item_id: number;
+      quantity: number;
+      surplus_quantity: number;
+    }[];
+    for (const item of items) {
+      const player = players[String(item.player_id)]!;
+      (player.items as Record<string, unknown>)[String(item.item_id)] =
+        item.quantity;
+      if (item.surplus_quantity > 0) {
+        (player.surplusItems as Record<string, unknown>)[
+          String(item.item_id)
+        ] = item.surplus_quantity;
+      }
+    }
+    const playerTransactions = database
+      .prepare(
+        "SELECT player_id, transaction_json FROM player_transactions ORDER BY player_id, position",
+      )
+      .all() as { player_id: number; transaction_json: string }[];
+    for (const row of playerTransactions) {
+      (players[String(row.player_id)]!.transactions as unknown[]).push(
+        JSON.parse(row.transaction_json) as unknown,
+      );
+    }
+    stored.pendingAuditTransactions = database
+      .prepare(
+        "SELECT transaction_json FROM audit_transactions ORDER BY position",
+      )
+      .all()
+      .map((row) =>
+        JSON.parse((row as { transaction_json: string }).transaction_json) as unknown,
+      );
+    stored.processedKmailIds = database
+      .prepare("SELECT kmail_id FROM processed_kmails ORDER BY position")
+      .all()
+      .map((row) => (row as { kmail_id: number }).kmail_id);
+    stored.pendingKmailActions = Object.fromEntries(
+      (
+        database
+          .prepare(
+            "SELECT kmail_id, action FROM pending_kmail_actions ORDER BY kmail_id",
+          )
+          .all() as { kmail_id: number; action: KmailAction }[]
+      ).map(({ kmail_id, action }) => [String(kmail_id), action]),
+    );
+    stored.pendingChatBuyOrders = Object.fromEntries(
+      (
+        database
+          .prepare(
+            "SELECT request_id, request FROM pending_chat_buy_orders ORDER BY request_id",
+          )
+          .all() as { request_id: string; request: string }[]
+      ).map(({ request_id, request }) => [
+        request_id,
+        JSON.parse(request) as unknown,
+      ]),
+    );
+    stored.seenChatBuyOrderIds = database
+      .prepare(
+        "SELECT request_id FROM seen_chat_buy_order_ids ORDER BY position",
+      )
+      .all()
+      .map((row) => (row as { request_id: string }).request_id);
+    stored.pendingKmailReplies = Object.fromEntries(
+      (
+        database
+          .prepare(
+            "SELECT reply_id, reply FROM pending_kmail_replies ORDER BY reply_id",
+          )
+          .all() as { reply_id: string; reply: string }[]
+      ).map(({ reply_id, reply }) => [
+        reply_id,
+        JSON.parse(reply) as unknown,
+      ]),
+    );
+    stored.pendingOperatorNotifications = Object.fromEntries(
+      (
+        database
+          .prepare(
+            "SELECT notification_id, message FROM pending_operator_notifications ORDER BY notification_id",
+          )
+          .all() as { notification_id: string; message: string }[]
+      ).map(({ notification_id, message }) => [notification_id, message]),
+    );
+    stored.cancelQueue = database
+      .prepare(
+        "SELECT player_id, player_name, item FROM cancel_queue ORDER BY position",
+      )
+      .all()
+      .map((row) => {
+        const request = row as {
+          player_id: number;
+          player_name: string | null;
+          item: string;
+        };
+        return {
+          playerId: request.player_id,
+          ...(request.player_name === null
+            ? {}
+            : { playerName: request.player_name }),
+          item: request.item,
+        };
+      });
+    const chatQueues = stored.chatQueues as Partial<
+      Record<ChatCommand, number[]>
+    >;
+    for (const command of [
+      "help",
+      "orders",
+      "withdraw",
+      "balance",
+      "forcewithdraw",
+    ] as const) {
+      chatQueues[command] = database
+        .prepare(
+          "SELECT player_id FROM chat_queue WHERE command = ? ORDER BY position",
+        )
+        .all(command)
+        .map((row) => (row as { player_id: number }).player_id);
+    }
+    return JSON.stringify(stored);
+  }
+
+  private persistRelational(
+    dropLegacyDocument = false,
+    group: PersistGroup | "all" = "all",
+  ): void {
+    if (this.hydrating || this.database.open === false) return;
+    const includes = (...groups: PersistGroup[]): boolean =>
+      group === "all" || groups.includes(group);
+    const write = this.database.transaction(() => {
+      if (includes("values")) {
+        const valueInsert = this.database.prepare(
+          `INSERT INTO state_values (key, value) VALUES (?, ?)
+           ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+        );
+        for (const [key, value] of Object.entries({
+          lastBeacon: this.lastBeacon,
+          lastChatPoll: this.lastChatPoll,
+          lastWithdrawalInterval: this.lastWithdrawalInterval,
+          lastLedgerLogInterval: this.lastLedgerLogInterval,
+        })) {
+          valueInsert.run(key, JSON.stringify(value));
+        }
+        valueInsert.run("initialized", JSON.stringify(true));
+      }
+
+      if (includes("players")) {
+        this.database.exec("DELETE FROM players");
+        const playerInsert = this.database.prepare(
+          "INSERT INTO players (player_id, name, meat, surplus_meat) VALUES (?, ?, ?, ?)",
+        );
+        const orderInsert = this.database.prepare(
+          "INSERT INTO buy_orders (player_id, item_id, meat, price, last_modified) VALUES (?, ?, ?, ?, ?)",
+        );
+        const itemInsert = this.database.prepare(
+          "INSERT INTO player_items (player_id, item_id, quantity, surplus_quantity) VALUES (?, ?, ?, ?)",
+        );
+        const transactionInsert = this.database.prepare(
+          "INSERT INTO player_transactions (player_id, position, transaction_json) VALUES (?, ?, ?)",
+        );
+        for (const [playerId, player] of this.players) {
+          playerInsert.run(
+            playerId,
+            player.name ?? null,
+            player.meat,
+            player.surplusMeat,
+          );
+          for (const [itemId, order] of player.orders) {
+            orderInsert.run(
+              playerId,
+              itemId,
+              order.meat,
+              order.price,
+              order.lastModified,
+            );
+          }
+          const itemIds = new Set([
+            ...player.items.keys(),
+            ...player.surplusItems.keys(),
+          ]);
+          for (const itemId of itemIds) {
+            itemInsert.run(
+              playerId,
+              itemId,
+              player.items.get(itemId) ?? 0,
+              player.surplusItems.get(itemId) ?? 0,
+            );
+          }
+          player.transactions.forEach((transaction, position) => {
+            transactionInsert.run(
+              playerId,
+              position,
+              JSON.stringify(transaction),
+            );
+          });
+        }
+      }
+
+      if (includes("audit")) {
+        this.database.exec("DELETE FROM audit_transactions");
+        const auditInsert = this.database.prepare(
+          "INSERT INTO audit_transactions (position, transaction_json) VALUES (?, ?)",
+        );
+        this.pendingAuditTransactions.forEach((transaction, position) => {
+          auditInsert.run(position, JSON.stringify(transaction));
+        });
+      }
+
+      if (includes("processedKmails")) {
+        this.database.exec("DELETE FROM processed_kmails");
+        const processedInsert = this.database.prepare(
+          "INSERT INTO processed_kmails (kmail_id, position) VALUES (?, ?)",
+        );
+        let position = 0;
+        for (const kmailId of this.processedKmailIds) {
+          processedInsert.run(kmailId, position++);
+        }
+      }
+
+      if (includes("kmailActions")) {
+        this.database.exec("DELETE FROM pending_kmail_actions");
+        const actionInsert = this.database.prepare(
+          "INSERT INTO pending_kmail_actions (kmail_id, action) VALUES (?, ?)",
+        );
+        for (const [kmailId, action] of this.pendingKmailActions) {
+          actionInsert.run(kmailId, action);
+        }
+      }
+
+      if (includes("chatBuyOrders")) {
+        this.database.exec("DELETE FROM pending_chat_buy_orders");
+        const chatOrderInsert = this.database.prepare(
+          "INSERT INTO pending_chat_buy_orders (request_id, request) VALUES (?, ?)",
+        );
+        for (const [requestId, request] of this.pendingChatBuyOrders) {
+          chatOrderInsert.run(requestId, JSON.stringify(request));
+        }
+      }
+
+      if (includes("seenChatBuyOrders")) {
+        this.database.exec("DELETE FROM seen_chat_buy_order_ids");
+        const seenOrderInsert = this.database.prepare(
+          "INSERT INTO seen_chat_buy_order_ids (request_id, position) VALUES (?, ?)",
+        );
+        let position = 0;
+        for (const requestId of this.seenChatBuyOrderIds) {
+          seenOrderInsert.run(requestId, position++);
+        }
+      }
+
+      if (includes("kmailReplies")) {
+        this.database.exec("DELETE FROM pending_kmail_replies");
+        const replyInsert = this.database.prepare(
+          "INSERT INTO pending_kmail_replies (reply_id, reply) VALUES (?, ?)",
+        );
+        for (const [replyId, reply] of this.pendingKmailReplies) {
+          replyInsert.run(replyId, JSON.stringify(reply));
+        }
+      }
+
+      if (includes("operatorNotifications")) {
+        this.database.exec("DELETE FROM pending_operator_notifications");
+        const notificationInsert = this.database.prepare(
+          "INSERT INTO pending_operator_notifications (notification_id, message) VALUES (?, ?)",
+        );
+        for (const [
+          notificationId,
+          message,
+        ] of this.pendingOperatorNotifications) {
+          notificationInsert.run(notificationId, message);
+        }
+      }
+
+      if (includes("cancelQueue")) {
+        this.database.exec("DELETE FROM cancel_queue");
+        const cancelInsert = this.database.prepare(
+          "INSERT INTO cancel_queue (position, player_id, player_name, item) VALUES (?, ?, ?, ?)",
+        );
+        this.cancelQueue.forEach((request, position) => {
+          cancelInsert.run(
+            position,
+            request.playerId,
+            request.playerName ?? null,
+            request.item,
+          );
+        });
+      }
+
+      if (includes("chatQueues")) {
+        this.database.exec("DELETE FROM chat_queue");
+        const chatQueueInsert = this.database.prepare(
+          "INSERT INTO chat_queue (command, position, player_id) VALUES (?, ?, ?)",
+        );
+        const chatQueues: Record<ChatCommand, number[]> = {
+          help: this.helpQueue,
+          orders: this.ordersQueue,
+          withdraw: this.withdrawQueue,
+          balance: this.balanceQueue,
+          forcewithdraw: this.forceWithdrawQueue,
+        };
+        for (const [command, queue] of Object.entries(chatQueues)) {
+          queue.forEach((playerId, position) => {
+            chatQueueInsert.run(command, position, playerId);
+          });
+        }
+      }
+
+      if (dropLegacyDocument) {
+        this.database.exec("DROP TABLE IF EXISTS state_documents");
+      }
+    });
+    try {
+      write();
+    } catch (error) {
+      try {
+        this.loadJson(this.readRelationalState());
+      } catch (recoveryError) {
+        throw new AggregateError(
+          [error, recoveryError],
+          "State persistence failed and the in-memory state could not be restored.",
+        );
+      }
+      throw error;
+    }
+  }
+
+  private loadJson(stateJson: string): void {
+    const wasHydrating = this.hydrating;
+    this.hydrating = true;
+    try {
+      this.loadJsonUnchecked(stateJson);
+    } finally {
+      this.hydrating = wasHydrating;
+    }
+  }
+
+  private loadJsonUnchecked(stateJson: string): void {
+    this.reset();
+    const stored = JSON.parse(stateJson) as unknown;
     if (!isRecord(stored) || !isRecord(stored.players)) {
       throw new TypeError(`Invalid state file format: ${this.stateFile}`);
     }
@@ -449,9 +1245,11 @@ export class TraderState {
       }
       this.lastLedgerLogInterval = stored.lastLedgerLogInterval;
     }
-    this.pendingAuditTransactions = parseAuditTransactions(
+    for (const transaction of parseAuditTransactions(
       stored.pendingAuditTransactions,
-    );
+    )) {
+      this.pendingAuditTransactions.push(transaction);
+    }
     if (stored.processedKmailIds !== undefined) {
       if (!Array.isArray(stored.processedKmailIds)) {
         throw new TypeError(`Invalid processed kmail ids: ${this.stateFile}`);
@@ -758,7 +1556,7 @@ export class TraderState {
     }
   }
 
-  public save(): void {
+  public exportJson(): string {
     const players: StoredState["players"] = {};
     for (const [playerId, player] of this.players) {
       players[playerId] = {
@@ -772,38 +1570,49 @@ export class TraderState {
       };
     }
 
-    fs.writeFileSync(
-      this.stateFile,
-      JSON.stringify(
-        {
-          players,
-          lastBeacon: this.lastBeacon,
-          lastChatPoll: this.lastChatPoll,
-          lastWithdrawalInterval: this.lastWithdrawalInterval,
-          lastLedgerLogInterval: this.lastLedgerLogInterval,
-          pendingAuditTransactions: this.pendingAuditTransactions,
-          processedKmailIds: [...this.processedKmailIds],
-          pendingKmailActions: Object.fromEntries(this.pendingKmailActions),
-          pendingChatBuyOrders: Object.fromEntries(this.pendingChatBuyOrders),
-          seenChatBuyOrderIds: [...this.seenChatBuyOrderIds],
-          pendingKmailReplies: Object.fromEntries(this.pendingKmailReplies),
-          pendingOperatorNotifications: Object.fromEntries(
-            this.pendingOperatorNotifications,
-          ),
-          cancelQueue: this.cancelQueue,
-          chatQueues: {
-            help: this.helpQueue,
-            orders: this.ordersQueue,
-            withdraw: this.withdrawQueue,
-            balance: this.balanceQueue,
-            forcewithdraw: this.forceWithdrawQueue,
-          },
-        } satisfies StoredState,
-        null,
-        2,
-      ),
-      "utf8",
+    return JSON.stringify(
+      {
+        players,
+        lastBeacon: this.lastBeacon,
+        lastChatPoll: this.lastChatPoll,
+        lastWithdrawalInterval: this.lastWithdrawalInterval,
+        lastLedgerLogInterval: this.lastLedgerLogInterval,
+        pendingAuditTransactions: this.pendingAuditTransactions,
+        processedKmailIds: [...this.processedKmailIds],
+        pendingKmailActions: Object.fromEntries(this.pendingKmailActions),
+        pendingChatBuyOrders: Object.fromEntries(this.pendingChatBuyOrders),
+        seenChatBuyOrderIds: [...this.seenChatBuyOrderIds],
+        pendingKmailReplies: Object.fromEntries(this.pendingKmailReplies),
+        pendingOperatorNotifications: Object.fromEntries(
+          this.pendingOperatorNotifications,
+        ),
+        cancelQueue: this.cancelQueue,
+        chatQueues: {
+          help: this.helpQueue,
+          orders: this.ordersQueue,
+          withdraw: this.withdrawQueue,
+          balance: this.balanceQueue,
+          forcewithdraw: this.forceWithdrawQueue,
+        },
+      } satisfies StoredState,
+      null,
+      2,
     );
+  }
+
+  public importJson(stateJson: string): void {
+    const previousState = this.exportJson();
+    try {
+      this.loadJson(stateJson);
+      this.persistRelational();
+    } catch (error) {
+      this.loadJson(previousState);
+      throw error;
+    }
+  }
+
+  public close(): void {
+    this.database.close();
   }
 
   public enqueueChatRequest(command: ChatCommand, playerId: number): void {

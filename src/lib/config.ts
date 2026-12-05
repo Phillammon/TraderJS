@@ -7,9 +7,19 @@ export const schema = {
     default: false,
   },
 
+  STATE_DB_FILE: {
+    type: String,
+    default: "trader_state.sqlite",
+  },
+
   STATE_FILE: {
     type: String,
     default: "trader_state.json",
+  },
+
+  WEB_PORT: {
+    type: Number,
+    default: 3000,
   },
 
   KOL_USER: String,
