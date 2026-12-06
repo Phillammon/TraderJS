@@ -255,8 +255,8 @@ const page = `<!doctype html>
       .empty { border: 0; color: var(--muted); padding: 30px 12px; text-align: center; }
       @media (max-width: 650px) {
         .shell { width: 100%; height: 100vh; height: 100dvh; margin: 0 auto; padding: 0 10px; }
-        header { margin: 0 -10px 18px; padding-inline: 46px; }
-        .live { right: 12px; }
+        header { flex-direction: column; gap: 4px; margin: 0 -10px 18px; padding: 8px 12px; }
+        .live { position: static; max-width: 100%; }
         .grid-header, .item-heading { gap: 10px; }
         .item-cell { gap: 7px; }
         .price-points { width: 95%; }
