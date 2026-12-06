@@ -190,9 +190,7 @@ try {
   await loadRelevantItemsAndEffects();
   orderWebServer = await startOrderWebServer(state);
   log.info(
-    `Live order webserver listening on http://localhost:${orderWebServer.httpPort}${
-      orderWebServer.httpsPort ? ` and https://localhost:${orderWebServer.httpsPort}` : ""
-    }`,
+    `Live order webserver listening on http://localhost:${orderWebServer.port}`,
   );
   if (!shutdownRequested) {
     await runTrader();

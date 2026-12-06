@@ -1,13 +1,7 @@
-import { createServer as createHttpsServer } from "node:https";
-import { createServer as createHttpServer } from "node:http";
-import { readFile } from "node:fs/promises";
-import type { Server as NetServer } from "node:net";
-import { join } from "node:path";
-import type { IncomingMessage, ServerResponse } from "node:http";
+import { createServer } from "node:http";
 import { ItemUse, type Item } from "data-of-loathing";
 import { gameData } from "kol.js";
 import { config } from "./config.js";
-import { log } from "./logger.js";
 import { formatItemName } from "./tasks/shared/itemUtils.js";
 import type { TraderState } from "./state.js";
 
@@ -448,10 +442,8 @@ const page = `<!doctype html>
 </html>`;
 
 export async function startOrderWebServer(state: TraderState): Promise<{
-  httpPort: number;
-  httpsPort: number | undefined;
+  port: number;
   refresh: () => Promise<void>;
-  reloadCertificates: () => Promise<void>;
   close: () => Promise<void>;
 }> {
   const itemCache = new Map<
@@ -559,114 +551,9 @@ export async function startOrderWebServer(state: TraderState): Promise<{
   };
 
   await refresh();
-  const domain = config.DOMAIN.trim().toLowerCase();
-  if (
-    domain &&
-    !/^(?=.{1,253}$)(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)(?:\.(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?))*$/.test(
-      domain,
-    )
-  ) {
-    throw new RangeError(`Invalid DOMAIN value: ${config.DOMAIN}`);
-  }
-  const certificateDirectory = join("/etc/letsencrypt/live", domain);
-  const readCertificates = async () => {
-    if (!domain) {
-      throw new Error("Set DOMAIN in .env before loading HTTPS certificates");
-    }
-    const [cert, key] = await Promise.all([
-      readFile(join(certificateDirectory, "fullchain.pem")),
-      readFile(join(certificateDirectory, "privkey.pem")),
-    ]);
-    return { cert, key };
-  };
-  const listen = (server: NetServer, port: number): Promise<void> =>
-    new Promise((resolve, reject) => {
-      const onError = (error: NodeJS.ErrnoException) => {
-        server.off("listening", onListening);
-        reject(error);
-      };
-      const onListening = () => {
-        server.off("error", onError);
-        resolve();
-      };
-      server.once("error", onError);
-      server.once("listening", onListening);
-      server.listen(port);
-    });
-
-  let httpsServer: ReturnType<typeof createHttpsServer> | undefined;
-  let reloadCertificates: () => Promise<void>;
-
-  const handleRequest = async (
-    request: IncomingMessage,
-    response: ServerResponse,
-  ): Promise<void> => {
-    if (request.url === "/internal/reload-certificates") {
-      const remoteAddress = request.socket.remoteAddress;
-      if (
-        remoteAddress !== "127.0.0.1" &&
-        remoteAddress !== "::1" &&
-        remoteAddress !== "::ffff:127.0.0.1"
-      ) {
-        response.writeHead(404).end();
-        return;
-      }
-      if (request.method !== "POST") {
-        response.writeHead(405, { Allow: "POST" }).end("Method not allowed");
-        return;
-      }
-      try {
-        await reloadCertificates();
-        response.writeHead(204).end();
-      } catch (error) {
-        log.error("Reloading HTTPS certificates failed", error);
-        response.writeHead(500).end("Certificate reload failed");
-      }
-      return;
-    }
+  const server = createServer(async (request, response) => {
     if (request.method !== "GET") {
       response.writeHead(405, { Allow: "GET" }).end("Method not allowed");
-      return;
-    }
-    const challengePath = request.url?.split("?", 1)[0];
-    const challengeMatch = challengePath?.match(
-      /^\/\.well-known\/acme-challenge\/([A-Za-z0-9_-]+)$/,
-    );
-    if (challengeMatch) {
-      try {
-        const challenge = await readFile(
-          join(
-            process.cwd(),
-            ".well-known",
-            "acme-challenge",
-            challengeMatch[1]!,
-          ),
-        );
-        response.writeHead(200, {
-          "Content-Type": "text/plain; charset=utf-8",
-          "Cache-Control": "no-store",
-        });
-        response.end(challenge);
-      } catch (error) {
-        if (
-          error instanceof Error &&
-          "code" in error &&
-          (error.code === "ENOENT" ||
-            error.code === "ENOTDIR" ||
-            error.code === "EISDIR")
-        ) {
-          response.writeHead(404, {
-            "Content-Type": "text/plain; charset=utf-8",
-          });
-          response.end("Not found");
-          return;
-        }
-        log.error("Failed to read ACME challenge file", error);
-        response.writeHead(500, {
-          "Content-Type": "text/plain; charset=utf-8",
-        });
-        response.end("Internal server error");
-      }
       return;
     }
     if (request.url === "/" || request.url === "/index.html") {
@@ -687,64 +574,32 @@ export async function startOrderWebServer(state: TraderState): Promise<{
     }
     response.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" });
     response.end("Not found");
-  };
-  reloadCertificates = async (): Promise<void> => {
-    const certificates = await readCertificates();
-    if (httpsServer) {
-      httpsServer.setSecureContext(certificates);
-      log.info(`HTTPS certificates reloaded for ${domain}`);
-      return;
-    }
-    const nextHttpsServer = createHttpsServer(certificates, handleRequest);
-    await listen(nextHttpsServer, 443);
-    httpsServer = nextHttpsServer;
-    log.info(
-      `HTTPS webserver listening on https://localhost:443 for ${domain}`,
-    );
-  };
-  const httpServer = createHttpServer(handleRequest);
+  });
 
-  await listen(httpServer, 80);
-  if (domain) {
-    try {
-      await reloadCertificates();
-    } catch (error) {
-      if (
-        error instanceof Error &&
-        "code" in error &&
-        error.code === "ENOENT"
-      ) {
-        log.info(
-          `No certificate found for ${domain}; HTTPS will start after Certbot installs one.`,
-        );
-      } else {
-        await new Promise<void>((resolve, reject) => {
-          httpServer.close((closeError) =>
-            closeError ? reject(closeError) : resolve(),
-          );
-        });
-        throw error;
-      }
-    }
-  } else {
-    log.info("DOMAIN is not set; serving HTTP only.");
+  const port = config.WEB_PORT;
+  if (!Number.isSafeInteger(port) || port < 1 || port > 65535) {
+    throw new RangeError(`Invalid webserver port: ${port}`);
   }
+  await new Promise<void>((resolve, reject) => {
+    const onError = (error: NodeJS.ErrnoException) => {
+      server.off("listening", onListening);
+      reject(error);
+    };
+    const onListening = () => {
+      server.off("error", onError);
+      resolve();
+    };
+    server.once("error", onError);
+    server.once("listening", onListening);
+    server.listen(port);
+  });
 
   return {
-    httpPort: 80,
-    get httpsPort() {
-      return httpsServer ? 443 : undefined;
-    },
+    port,
     refresh,
-    reloadCertificates,
-    close: async () => {
-      const closeServer = (server: NetServer | undefined): Promise<void> =>
-        !server || !server.listening
-          ? Promise.resolve()
-          : new Promise((resolve, reject) => {
-              server.close((error) => (error ? reject(error) : resolve()));
-            });
-      await Promise.all([closeServer(httpsServer), closeServer(httpServer)]);
-    },
+    close: () =>
+      new Promise<void>((resolve, reject) => {
+        server.close((error) => (error ? reject(error) : resolve()));
+      }),
   };
 }
