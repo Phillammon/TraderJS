@@ -1,5 +1,14 @@
 import { config } from "./config.js";
 
+const handleOutputError = (error: NodeJS.ErrnoException): void => {
+  if (error.code !== "EPIPE") {
+    throw error;
+  }
+};
+
+process.stdout.on("error", handleOutputError);
+process.stderr.on("error", handleOutputError);
+
 const timestamp = (): string => new Date().toISOString();
 
 export const log = {
