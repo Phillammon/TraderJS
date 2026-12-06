@@ -395,7 +395,7 @@ const page = `<!doctype html>
 
       async function refresh() {
         try {
-          const response = await fetch("/api/orders", { cache: "no-store" });
+          const response = await fetch("api/orders", { cache: "no-store" });
           if (!response.ok) throw new Error("Request failed: " + response.status);
           const snapshot = await response.json();
           items = snapshot.items;
