@@ -294,9 +294,9 @@ const page = `<!doctype html>
           <input class="search" id="search" type="search" aria-label="Search items">
         </div>
         <div class="grid-header" aria-label="Sort items">
-          <button data-sort="name" aria-sort="ascending">Item name</button>
-          <button data-sort="quantity" aria-sort="none">Total requested</button>
-          <button data-sort="price" aria-sort="none">Best price</button>
+          <button data-sort="name" aria-sort="ascending">Item</button>
+          <button data-sort="quantity" aria-sort="none">Quantity</button>
+          <button data-sort="price" aria-sort="none">Price</button>
         </div>
       </section>
       <section class="list" aria-label="Live buy orders">
@@ -698,7 +698,9 @@ export async function startOrderWebServer(state: TraderState): Promise<{
     const nextHttpsServer = createHttpsServer(certificates, handleRequest);
     await listen(nextHttpsServer, 443);
     httpsServer = nextHttpsServer;
-    log.info(`HTTPS webserver listening on https://localhost:443 for ${domain}`);
+    log.info(
+      `HTTPS webserver listening on https://localhost:443 for ${domain}`,
+    );
   };
   const httpServer = createHttpServer(handleRequest);
 
