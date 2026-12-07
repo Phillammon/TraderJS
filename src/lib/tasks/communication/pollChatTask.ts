@@ -4,6 +4,10 @@ import { log } from "../../logger.js";
 import { parseChatCommand } from "./chatCommands.js";
 import { queueUnrecognizedChatMessage } from "./operator.js";
 import { sendKmailMessage } from "./kmailUtils.js";
+import {
+  emergencyCancelAllOrdersAndReturnAllGoods,
+  emergencyTradingHalt,
+} from "../account/emergencyTrading.js";
 import type { Task } from "../../types.js";
 
 export const PollChatTask: Task = {
@@ -46,6 +50,49 @@ export const PollChatTask: Task = {
         continue;
       }
       const trimmedMessage = message.msg.trim();
+      if (
+        message.who.id === config.OPERATOR_ID &&
+        /^(emergencyhalt|emergencyreturn|resumetrading)$/i.test(trimmedMessage)
+      ) {
+        if (/^emergencyhalt$/i.test(trimmedMessage)) {
+          emergencyTradingHalt(state);
+          log.error("Operator enabled the emergency trading halt");
+          await client.chat.send(
+            message.who.id,
+            "Emergency trading halt enabled. New orders and fulfillment are paused; active orders remain until cancelled.",
+          );
+        } else if (/^emergencyreturn$/i.test(trimmedMessage)) {
+          const result = await emergencyCancelAllOrdersAndReturnAllGoods(
+            client,
+            state,
+          );
+          log.error("Operator ran emergency cancel-all and asset return", {
+            cancelledOrders: result.cancelledOrders,
+            returnedPlayers: result.returnedPlayers,
+            returnedMeat: result.returnedMeat,
+            returnedItems: result.returnedItems,
+            issues: result.issues,
+          });
+          await client.chat.send(
+            message.who.id,
+            [
+              `Emergency return complete: cancelled ${result.cancelledOrders} order(s), returned ${result.returnedMeat.toLocaleString()} meat and ${result.returnedItems.toLocaleString()} item(s) to ${result.returnedPlayers} player(s).`,
+              result.issues.length
+                ? `Some assets remain stored: ${result.issues.slice(0, 5).join("; ")}${result.issues.length > 5 ? `; and ${result.issues.length - 5} more` : ""}.`
+                : "All transferable player assets were returned.",
+              "Trading remains halted. Bot promotional assets remain in the bot account.",
+            ].join(" "),
+          );
+        } else {
+          state.tradingHalted = false;
+          log.warn("Operator resumed trading");
+          await client.chat.send(
+            message.who.id,
+            "Trading resumed. Orders cancelled by an emergency return were not restored.",
+          );
+        }
+        continue;
+      }
       if (
         message.who.id === config.OPERATOR_ID &&
         /^forcewithdraw(?:\s|$)/i.test(trimmedMessage)
@@ -121,9 +168,12 @@ export const PollChatTask: Task = {
         });
       } else {
         rejectedMessageCount++;
-        log.debug("Queued unrecognized private chat message for operator review", {
-          playerId: message.who.id,
-        });
+        log.debug(
+          "Queued unrecognized private chat message for operator review",
+          {
+            playerId: message.who.id,
+          },
+        );
         queueUnrecognizedChatMessage(state, message);
         log.info("Sending private chat response", {
           recipientId: message.who.id,

@@ -246,6 +246,26 @@ export async function processIncomingKmail(
       return {};
     }
   }
+  const isOrderRequest =
+    receivedMeat > 0 ||
+    (isAssetless && message.msg.includes("@")) ||
+    (senderId === config.OPERATOR_ID && message.msg.includes("@"));
+  if (state.tradingHalted && isOrderRequest) {
+    if (receivedMeat > 0 || receivedItems.size > 0) {
+      state.recordSurplus(senderId, receivedMeat, receivedItems, message.time);
+    }
+    return {
+      reply: [
+        "Trading is currently halted, so no order was placed.",
+        ...(receivedMeat > 0 || receivedItems.size > 0
+          ? [
+              `Attached assets were added to your surplus. ${await formatSurplusBalance(state, senderId)}`,
+            ]
+          : []),
+      ].join(" "),
+      rejectionReason: "Trading is currently halted.",
+    };
+  }
   if (senderId === config.OPERATOR_ID && message.msg.includes("@")) {
     const attachedAssets = receivedMeat > 0 || receivedItems.size > 0;
     if (attachedAssets) {
@@ -408,7 +428,9 @@ export async function processIncomingKmail(
       continue;
     }
     let remainingQuantity = quantity;
-    const orders = getActiveBuyOrdersForItem(state.players, itemId);
+    const orders = state.tradingHalted
+      ? []
+      : getActiveBuyOrdersForItem(state.players, itemId);
     buyOrderVolume.set(
       itemId,
       orders.reduce(

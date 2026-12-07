@@ -131,6 +131,7 @@ export type ChatBuyOrderRequest = {
 
 type StoredState = {
   players: Record<string, StoredPlayerState>;
+  tradingHalted?: boolean;
   lastBeacon?: number;
   lastChatPoll?: number;
   lastWithdrawalInterval?: number;
@@ -354,6 +355,7 @@ export type CancelRequest = {
 
 export class TraderState {
   public players = new Map<number, PlayerState>();
+  public tradingHalted = false;
   public lastBeacon: number;
   public lastChatPoll = 0;
   public lastWithdrawalInterval = -1;
@@ -464,29 +466,23 @@ export class TraderState {
     this.players = tracked(this.players, () =>
       this.persistRelational(false, "players"),
     );
-    this.pendingAuditTransactions = tracked(
-      this.pendingAuditTransactions,
-      () => this.persistRelational(false, "audit"),
+    this.pendingAuditTransactions = tracked(this.pendingAuditTransactions, () =>
+      this.persistRelational(false, "audit"),
     );
-    this.processedKmailIds = tracked(
-      this.processedKmailIds,
-      () => this.persistRelational(false, "processedKmails"),
+    this.processedKmailIds = tracked(this.processedKmailIds, () =>
+      this.persistRelational(false, "processedKmails"),
     );
-    this.pendingKmailActions = tracked(
-      this.pendingKmailActions,
-      () => this.persistRelational(false, "kmailActions"),
+    this.pendingKmailActions = tracked(this.pendingKmailActions, () =>
+      this.persistRelational(false, "kmailActions"),
     );
-    this.pendingChatBuyOrders = tracked(
-      this.pendingChatBuyOrders,
-      () => this.persistRelational(false, "chatBuyOrders"),
+    this.pendingChatBuyOrders = tracked(this.pendingChatBuyOrders, () =>
+      this.persistRelational(false, "chatBuyOrders"),
     );
-    this.seenChatBuyOrderIds = tracked(
-      this.seenChatBuyOrderIds,
-      () => this.persistRelational(false, "seenChatBuyOrders"),
+    this.seenChatBuyOrderIds = tracked(this.seenChatBuyOrderIds, () =>
+      this.persistRelational(false, "seenChatBuyOrders"),
     );
-    this.pendingKmailReplies = tracked(
-      this.pendingKmailReplies,
-      () => this.persistRelational(false, "kmailReplies"),
+    this.pendingKmailReplies = tracked(this.pendingKmailReplies, () =>
+      this.persistRelational(false, "kmailReplies"),
     );
     this.pendingOperatorNotifications = tracked(
       this.pendingOperatorNotifications,
@@ -529,6 +525,21 @@ export class TraderState {
         },
       });
     }
+    let tradingHalted = this.tradingHalted;
+    Object.defineProperty(this, "tradingHalted", {
+      configurable: true,
+      enumerable: true,
+      get: () => tradingHalted,
+      set: (next: boolean) => {
+        if (typeof next !== "boolean") {
+          throw new TypeError("Invalid trading halt state");
+        }
+        if (tradingHalted !== next) {
+          tradingHalted = next;
+          this.persistRelational(false, "values");
+        }
+      },
+    });
     this.hydrating = true;
     this.lastBeacon = this.currentBeacon();
     this.hydrating = false;
@@ -613,6 +624,9 @@ export class TraderState {
     requestedQuantity: number | undefined,
     timestamp: Date,
   ): { quantity: number; allocatedMeat: number; releasedMeat: number } {
+    if (this.tradingHalted) {
+      throw new Error("Trading is halted");
+    }
     if (
       !Number.isSafeInteger(itemId) ||
       itemId <= 0 ||
@@ -761,6 +775,7 @@ export class TraderState {
 
   private reset(): void {
     this.players.clear();
+    this.tradingHalted = false;
     this.helpQueue.length = 0;
     this.ordersQueue.length = 0;
     this.withdrawQueue.length = 0;
@@ -783,7 +798,9 @@ export class TraderState {
   private hasTable(tableName: string): boolean {
     return Boolean(
       this.database
-        .prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?")
+        .prepare(
+          "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+        )
         .get(tableName),
     );
   }
@@ -868,9 +885,8 @@ export class TraderState {
       (player.items as Record<string, unknown>)[String(item.item_id)] =
         item.quantity;
       if (item.surplus_quantity > 0) {
-        (player.surplusItems as Record<string, unknown>)[
-          String(item.item_id)
-        ] = item.surplus_quantity;
+        (player.surplusItems as Record<string, unknown>)[String(item.item_id)] =
+          item.surplus_quantity;
       }
     }
     const playerTransactions = database
@@ -888,8 +904,11 @@ export class TraderState {
         "SELECT transaction_json FROM audit_transactions ORDER BY position",
       )
       .all()
-      .map((row) =>
-        JSON.parse((row as { transaction_json: string }).transaction_json) as unknown,
+      .map(
+        (row) =>
+          JSON.parse(
+            (row as { transaction_json: string }).transaction_json,
+          ) as unknown,
       );
     stored.processedKmailIds = database
       .prepare("SELECT kmail_id FROM processed_kmails ORDER BY position")
@@ -929,10 +948,7 @@ export class TraderState {
             "SELECT reply_id, reply FROM pending_kmail_replies ORDER BY reply_id",
           )
           .all() as { reply_id: string; reply: string }[]
-      ).map(({ reply_id, reply }) => [
-        reply_id,
-        JSON.parse(reply) as unknown,
-      ]),
+      ).map(({ reply_id, reply }) => [reply_id, JSON.parse(reply) as unknown]),
     );
     stored.pendingOperatorNotifications = Object.fromEntries(
       (
@@ -996,6 +1012,7 @@ export class TraderState {
            ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
         );
         for (const [key, value] of Object.entries({
+          tradingHalted: this.tradingHalted,
           lastBeacon: this.lastBeacon,
           lastChatPoll: this.lastChatPoll,
           lastWithdrawalInterval: this.lastWithdrawalInterval,
@@ -1125,10 +1142,8 @@ export class TraderState {
         const notificationInsert = this.database.prepare(
           "INSERT INTO pending_operator_notifications (notification_id, message) VALUES (?, ?)",
         );
-        for (const [
-          notificationId,
-          message,
-        ] of this.pendingOperatorNotifications) {
+        for (const [notificationId, message] of this
+          .pendingOperatorNotifications) {
           notificationInsert.run(notificationId, message);
         }
       }
@@ -1244,6 +1259,12 @@ export class TraderState {
         throw new TypeError(`Invalid ledger log state: ${this.stateFile}`);
       }
       this.lastLedgerLogInterval = stored.lastLedgerLogInterval;
+    }
+    if (stored.tradingHalted !== undefined) {
+      if (typeof stored.tradingHalted !== "boolean") {
+        throw new TypeError(`Invalid trading halt state: ${this.stateFile}`);
+      }
+      this.tradingHalted = stored.tradingHalted;
     }
     for (const transaction of parseAuditTransactions(
       stored.pendingAuditTransactions,
@@ -1573,6 +1594,7 @@ export class TraderState {
     return JSON.stringify(
       {
         players,
+        tradingHalted: this.tradingHalted,
         lastBeacon: this.lastBeacon,
         lastChatPoll: this.lastChatPoll,
         lastWithdrawalInterval: this.lastWithdrawalInterval,
@@ -2131,6 +2153,9 @@ export class TraderState {
     timestamp: Date,
     additionalSurplusMeat = 0,
   ): number {
+    if (this.tradingHalted) {
+      throw new Error("Trading is halted");
+    }
     if (
       !Number.isSafeInteger(itemId) ||
       itemId <= 0 ||
@@ -2217,6 +2242,18 @@ export class TraderState {
       meat: order.meat,
     });
     return order.meat;
+  }
+
+  public cancelAllBuyOrders(): number {
+    let cancelledOrders = 0;
+    for (const [playerId, player] of this.players) {
+      for (const itemId of [...player.orders.keys()]) {
+        if (this.cancelBuyOrder(playerId, itemId) > 0) {
+          cancelledOrders++;
+        }
+      }
+    }
+    return cancelledOrders;
   }
 
   private recordAssetTransfer(

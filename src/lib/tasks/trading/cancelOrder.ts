@@ -1,4 +1,5 @@
 import { gameData } from "kol.js";
+import { config } from "../../config.js";
 import { PROMOTIONAL_ACCOUNT_ID, type TraderState } from "../../state.js";
 import { sendKmailMessage } from "../communication/kmailUtils.js";
 import { getCommandAccountId } from "../account/commandAccount.js";
@@ -65,7 +66,42 @@ export const CancelOrderTask: Task = {
       state.setPlayerName(request.playerId, request.playerName);
     }
     const accountId = getCommandAccountId(request.playerId);
-    const result = await cancelOrderForPlayer(state, accountId, request.item);
+    const orderIdMatch = /^(\d+):(\d+)$/.exec(request.item.trim());
+    let result: CancelResult;
+    if (request.playerId === config.OPERATOR_ID && orderIdMatch) {
+      const targetPlayerId = Number(orderIdMatch[1]);
+      const itemId = Number(orderIdMatch[2]);
+      const targetPlayer = state.players.get(targetPlayerId);
+      const order = targetPlayer?.orders.get(itemId);
+      if (
+        !Number.isSafeInteger(targetPlayerId) ||
+        !Number.isSafeInteger(itemId) ||
+        targetPlayerId < 0 ||
+        itemId <= 0 ||
+        !order ||
+        order.meat <= 0 ||
+        order.price <= 0
+      ) {
+        result = {
+          message: `Could not find an active order with ID ${request.item.trim()}.`,
+          rejectionReason: `No active order found for ID ${request.item.trim()}.`,
+        };
+      } else {
+        const releasedMeat = state.cancelBuyOrder(targetPlayerId, itemId);
+        const ownerName =
+          targetPlayerId === PROMOTIONAL_ACCOUNT_ID
+            ? "the bot promotional account"
+            : (targetPlayer?.name ?? `player ${targetPlayerId}`);
+        result = {
+          message: `Cancelled order ${targetPlayerId}:${itemId} for ${ownerName} and released ${releasedMeat.toLocaleString()} meat.`,
+        };
+        log.info(
+          `[Trader] Operator cancelled order ${targetPlayerId}:${itemId} for ${ownerName}; ${releasedMeat.toLocaleString()} reserved meat released.`,
+        );
+      }
+    } else {
+      result = await cancelOrderForPlayer(state, accountId, request.item);
+    }
     await sendKmailMessage(
       client,
       request.playerId,

@@ -1,5 +1,6 @@
 import type { Task } from "../../types.js";
 import { sendKmailMessage } from "./kmailUtils.js";
+import { config } from "../../config.js";
 
 export const HelpTask: Task = {
   name: "Help",
@@ -7,6 +8,28 @@ export const HelpTask: Task = {
   execute: async (client, state) => {
     const playerId = state.peekChatRequest("help");
     if (playerId === undefined) {
+      return true;
+    }
+
+    if (playerId === config.OPERATOR_ID) {
+      await sendKmailMessage(
+        client,
+        playerId,
+        [
+          "Operator commands:",
+          "- orders: list every active order with its order ID",
+          "- cancel <playerId>:<itemId>: cancel an order by ID",
+          "- balance: show the bot's promotional balance and orders",
+          "- withdraw: unallocate promotional assets without sending them to a player",
+          "- forcewithdraw <playerId>: return a player's available stored assets",
+          "- emergencyhalt: pause new orders and fulfillment; active orders remain",
+          "- emergencyreturn: halt trading, cancel all orders, and return available player assets",
+          "- resumetrading: resume order creation and fulfillment; cancelled orders are not restored",
+        ].join("\n"),
+        undefined,
+        state.getPlayer(playerId).name,
+      );
+      state.completeChatRequest("help", playerId);
       return true;
     }
 
@@ -22,6 +45,14 @@ export const HelpTask: Task = {
         "- balance: show your active buy orders and what I'm holding for you",
         "- withdraw: return your available stored meat and items",
         "- cancel [item name or item id]: cancel your buy order for an item",
+        ...(playerId === config.OPERATOR_ID
+          ? [
+              "- cancel [playerId:itemId]: cancel any listed order by order ID",
+              "- emergencyhalt: pause new orders and order fulfillment",
+              "- emergencyreturn: halt trading, cancel all orders, and return stored player assets",
+              "- resumetrading: resume order creation and fulfillment",
+            ]
+          : []),
         "",
         "To create a buy order, send me a one-line note, with or without attached meat:",
         "[optional quantity] x [item name or item id] @ [price per item]",
