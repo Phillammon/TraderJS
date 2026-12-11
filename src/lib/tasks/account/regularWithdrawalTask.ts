@@ -37,7 +37,7 @@ export const RegularWithdrawalTask: Task = {
         continue;
       }
 
-      const recipient = await client.players.fetch(playerId);
+      const recipient = await client.players.fetch(playerId, { cache: false });
       if (!recipient) {
         throw new Error(
           `Could not verify player ${playerId} for regular withdrawal`,

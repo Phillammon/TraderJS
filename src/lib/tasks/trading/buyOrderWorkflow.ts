@@ -540,7 +540,7 @@ export async function processIncomingKmail(
   );
   const seller =
     saleProceeds > 0 || returnableSurplusItems.size > 0
-      ? await client.players.fetch(senderId)
+      ? await client.players.fetch(senderId, { cache: false })
       : undefined;
   const canSendMeat = !!seller && !seller.inHardcore && !seller.inRonin;
   const canSendItems = canSendMeat && seller?.path !== "Legacy of Loathing";

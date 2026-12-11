@@ -35,7 +35,7 @@ export async function emergencyCancelAllOrdersAndReturnAllGoods(
     }
 
     try {
-      const recipient = await client.players.fetch(playerId);
+      const recipient = await client.players.fetch(playerId, { cache: false });
       if (!recipient) {
         issues.push(`Player ${playerId}: account could not be verified`);
         continue;

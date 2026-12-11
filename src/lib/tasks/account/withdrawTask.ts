@@ -54,7 +54,7 @@ export const WithdrawTask: Task = {
       return true;
     }
 
-    state.setPlayerName(playerId, recipient.name);
+    state.setPlayerName(playerId, recipient.name, { cache: false });
     const usesGiftPackages = recipient.inHardcore || recipient.inRonin;
     if (usesGiftPackages) {
       await sendKmailMessage(
